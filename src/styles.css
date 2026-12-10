@@ -175,4 +175,3 @@ html, body { touch-action: manipulation; -webkit-touch-callout: none; -webkit-ta
   .slot { width: 32px; height: 32px; }
   .handbook { grid-template-columns: 1fr; }
 }
-
