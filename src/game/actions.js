@@ -1,6 +1,7 @@
 // Pure game-rule transitions. Each mutates the game object `g` and returns a result
 // { ok, msg?, sfx?, float? } so the engine can show feedback.
-import { CROPS, ITEMS, NPCS, RECIPES, RESOLUTIONS, SEASONS, DAYS_PER_SEASON, SEASON_QUOTA, TOOLS_FOR_DEBRIS, DEBRIS_DROPS } from './data.js';
+import { CROPS, ITEMS, NPCS, RECIPES, RESOLUTIONS, SEASONS, DAYS_PER_SEASON, SEASON_QUOTA, TOOLS_FOR_DEBRIS, DEBRIS_DROPS,
+  RATION_PER_DAY, HUNGER_EXODUS_DAYS, MAX_STRIKES, PROCUREMENT_PER_POOD, BRIGADE_COST, CROW_CHANCE, SCARECROW_RADIUS } from './data.js';
 import { ZONES } from './maps.js';
 
 const k = (x, y) => `${x},${y}`;
@@ -95,11 +96,25 @@ export function clearDebris(g, zone, x, y) {
   if (zone !== 'farm' || !d) return fail('Nothing to clear');
   const need = TOOLS_FOR_DEBRIS[d];
   if (!hasTool(g, need) && !(d === 'weed' && hasTool(g, 'hoe'))) return fail(`Need the ${ITEMS[need].name}`);
-  if (!spend(g, d === 'weed' ? 1 : 4)) return fail('Too tired');
+  const n = d === 'weed' || d === 'scarecrow' ? 1 : 2;
+  if (!spend(g, d === 'weed' || d === 'scarecrow' ? 1 : 4)) return fail('Too tired');
   delete g.debris[key];
-  addItem(g, DEBRIS_DROPS[d], d === 'weed' ? 1 : 2);
-  return { ok: true, sfx: d === 'rock' ? 'rock' : d === 'stump' ? 'chop' : 'cut', float: `+${d === 'weed' ? 1 : 2} ${ITEMS[DEBRIS_DROPS[d]].name}` };
+  addItem(g, DEBRIS_DROPS[d], n);
+  return { ok: true, sfx: d === 'rock' ? 'rock' : d === 'stump' ? 'chop' : 'cut', float: `+${n} ${ITEMS[DEBRIS_DROPS[d]].name}` };
 }
+export function placeScarecrow(g, x, y) {
+  const key = k(x, y);
+  if (!isFarmTile('farm', x, y)) return fail('Scarecrows go on the field');
+  if (g.debris[key] || g.soil[key]) return fail('Needs a clear, untilled tile');
+  if (!removeItem(g, 'scarecrow', 1)) return fail('No scarecrow');
+  g.debris[key] = 'scarecrow';
+  return { ok: true, sfx: 'craft', float: 'Scarecrow up' };
+}
+export const scarecrowCovers = (g, x, y) => Object.entries(g.debris).some(([key, d]) => {
+  if (d !== 'scarecrow') return false;
+  const [sx, sy] = key.split(',').map(Number);
+  return Math.max(Math.abs(sx - x), Math.abs(sy - y)) <= SCARECROW_RADIUS;
+});
 export function chopTree(g, zone, x, y) {
   const key = `${zone}:${x},${y}`;
   if (g.chopped[key] === g.dayIndex) return fail('Already chopped today');
@@ -142,8 +157,12 @@ export function eat(g, id) {
 export function feedAnimals(g) {
   const hungry = g.livestock.filter(a => !a.fed);
   if (!hungry.length) return fail('Everyone is already fed');
+  const fodder = countItem(g, 'hay') + countItem(g, 'fiber');
+  if (fodder <= 0) return fail('No fodder: buy hay at the Selpo or cut weeds for fiber');
   if (!spend(g, 3)) return fail('Too tired');
-  hungry.forEach(a => { a.fed = true; });
+  const fed = hungry.slice(0, fodder);
+  for (const a of fed) { if (!removeItem(g, 'hay', 1)) removeItem(g, 'fiber', 1); a.fed = true; }
+  if (fed.length < hungry.length) { g.kolkhoz.solidarity += 0.5; return { ok: true, sfx: 'feed', float: `Fed ${fed.length} of ${hungry.length}: need more fodder` }; }
   g.kolkhoz.solidarity += 1;
   return { ok: true, sfx: 'feed', float: `Fed ${hungry.length} animals` };
 }
@@ -151,9 +170,10 @@ export function tendAnimal(g, id) {
   const a = g.livestock.find(x => x.id === id);
   if (!a) return fail('');
   if (a.product) {
+    const n = typeof a.product === 'number' ? a.product : 1;
     a.product = false;
-    addItem(g, a.kind === 'cow' ? 'milk' : 'egg', 1);
-    return { ok: true, sfx: 'pickup', float: a.kind === 'cow' ? '+1 Milk' : '+1 Egg' };
+    addItem(g, a.kind === 'cow' ? 'milk' : 'egg', n);
+    return { ok: true, sfx: 'pickup', float: `+${n} ${a.kind === 'cow' ? 'Milk' : 'Egg'}${n > 1 ? ' (happy animal!)' : ''}` };
   }
   if (a.pettedDay === g.dayIndex) return { ok: true, sfx: 'blip', float: `${a.name} is content` };
   a.pettedDay = g.dayIndex; a.affection = Math.min(10, a.affection + 1);
@@ -180,8 +200,29 @@ export function deliver(g, id, qty = 1) {
   const poods = CROPS[id].poods * qty;
   g.kolkhoz.delivered += poods;
   g.player.trudodni += poods;
-  g.player.rubles += 6 * qty; // state procurement price, deliberately low
+  g.player.rubles += PROCUREMENT_PER_POOD * poods; // state procurement price, deliberately low
   return { ok: true, sfx: 'deliver', msg: `Delivered ${poods} pood${poods > 1 ? 's' : ''} to the State` };
+}
+export function storeGranary(g, id, qty = 1) {
+  const food = CROPS[id]?.food;
+  if (!food) return fail(CROPS[id] ? `${CROPS[id].name} is an industrial crop: the village can't eat it` : 'Only food crops go in the granary');
+  if (!removeItem(g, id, qty)) return fail('Not enough');
+  g.kolkhoz.granary += food * qty;
+  g.player.trudodni += 0.5 * qty;
+  g.kolkhoz.solidarity += 0.1 * qty;
+  return { ok: true, sfx: 'feed', msg: `+${food * qty} rations in the kolkhoz granary` };
+}
+// Spend workday credits: the brigade waters every sown plot today.
+export function orderBrigade(g) {
+  const kz = g.kolkhoz;
+  if (kz.brigadeDay === g.dayIndex) return fail('The brigade is already out in the fields today');
+  if (kz.hungerDays > 0 || kz.granary < BRIGADE_COST.rations) return fail('Hungry people do not work: fill the granary first');
+  if (g.player.trudodni < BRIGADE_COST.trudodni) return fail(`Need ${BRIGADE_COST.trudodni} trudodni to pay the brigade`);
+  const plots = Object.values(g.soil).filter(s => s.crop && !s.watered);
+  if (!plots.length) return fail('No dry sown plots to water');
+  g.player.trudodni -= BRIGADE_COST.trudodni; kz.granary -= BRIGADE_COST.rations; kz.brigadeDay = g.dayIndex;
+  plots.forEach(s => { s.watered = true; });
+  return { ok: true, sfx: 'fanfare', msg: `Anya's brigade watered ${plots.length} plots` };
 }
 export function craft(g, station, recipeId) {
   const r = RECIPES[station].find(x => x.id === recipeId);
@@ -222,11 +263,13 @@ export function passResolution(g, id) {
 export function repairTractor(g) {
   const t = g.tractor;
   if (t.repaired) return fail('Already running');
-  if (countItem(g, 'parts') < 2) return fail('Need 2 Tractor Parts (workbench or Selpo)');
+  const parts = t.broken ? 1 : 2;
+  if (countItem(g, 'parts') < parts) return fail(`Need ${parts} Tractor Part${parts > 1 ? 's' : ''} (workbench or Selpo)`);
   if (countItem(g, 'fuel') < 1) return fail('Need 1 Kerosene (Selpo)');
-  removeItem(g, 'parts', 2); removeItem(g, 'fuel', 1);
-  t.repaired = true; t.condition = 100; t.fuel = 60;
-  g.kolkhoz.solidarity += 3;
+  removeItem(g, 'parts', parts); removeItem(g, 'fuel', 1);
+  t.repaired = true; t.condition = 100; t.fuel = Math.max(t.fuel, 60);
+  if (!t.broken) g.kolkhoz.solidarity += 3;
+  t.broken = false;
   return { ok: true, sfx: 'fanfare', msg: 'The Fordson-Putilovets roars to life!' };
 }
 export function refuelTractor(g) {
@@ -243,8 +286,48 @@ function rollWeather(season) {
   return r < 0.25 ? 'rain' : r < 0.4 ? 'overcast' : 'clear';
 }
 
+function telegram(g, text) {
+  g.telegrams.unshift({ id: `t${Date.now()}${Math.random().toString(36).slice(2, 6)}`, day: `${g.time.season} ${g.time.day}`, read: false, text });
+  g.telegrams = g.telegrams.slice(0, 20);
+}
+
+// The district takes what it is owed when a plan fails. Returns a short description.
+function requisition(g, strike) {
+  const kz = g.kolkhoz;
+  if (strike === 1) {
+    const grain = Math.floor(kz.granary / 2), fine = Math.min(g.player.rubles, 150);
+    kz.granary -= grain; g.player.rubles -= fine;
+    g.stats.requisitioned += grain;
+    return `Requisition brigade took ${grain} rations from the granary and fined you ${fine} ₽.`;
+  }
+  // second strike: the seed grain goes too
+  let seeds = 0;
+  for (const id of Object.keys(CROPS)) { const n = countItem(g, `seed_${id}`); if (n) { removeItem(g, `seed_${id}`, n); seeds += n; } }
+  const grain = Math.floor(kz.granary * 0.75), fine = Math.min(g.player.rubles, 300);
+  kz.granary -= grain; g.player.rubles -= fine; kz.solidarity = Math.max(0, kz.solidarity - 10);
+  g.stats.requisitioned += grain;
+  return `The district seized the seed grain (${seeds} packets), ${grain} rations and ${fine} ₽. The village will remember this.`;
+}
+
+// Judge the first year of the Plan. Called when winter ends.
+export function judgeYear(g) {
+  const met = g.kolkhoz.seasonsMet, sol = g.kolkhoz.solidarity, hungry = g.stats.hungerDaysTotal;
+  if (met >= 4 && sol >= 40 && hungry <= 2) return 'hero';
+  if (met >= 3 && (hungry > 4 || sol < 20)) return 'iron';
+  if (met <= 2 && sol >= 40 && hungry <= 2) return 'village';
+  return 'survivor';
+}
+
 export function endDay(g, { passedOut = false } = {}) {
-  const summary = { grown: 0, withered: 0, products: 0, seasonChange: null, passedOut };
+  const kz = g.kolkhoz;
+  const summary = { grown: 0, withered: 0, products: 0, crows: 0, seasonChange: null, passedOut, events: [] };
+  // crows go for unprotected young crops
+  for (const [key, s] of Object.entries(g.soil)) {
+    if (!s.crop || s.crop.ready) continue;
+    const [x, y] = key.split(',').map(Number);
+    if (!scarecrowCovers(g, x, y) && Math.random() < CROW_CHANCE) { s.crop = null; summary.crows++; }
+  }
+  g.stats.cropsLostToCrows += summary.crows;
   // crops
   for (const s of Object.values(g.soil)) {
     if (!s.crop) { s.watered = false; continue; }
@@ -252,31 +335,70 @@ export function endDay(g, { passedOut = false } = {}) {
     if (s.watered && !s.crop.ready) { s.crop.age++; summary.grown++; if (s.crop.age >= c.days) s.crop.ready = true; }
     s.watered = false;
   }
-  // livestock
-  for (const a of g.livestock) { if (a.fed) { a.product = true; summary.products++; } a.fed = false; }
+  // livestock: well-loved animals give double; neglected ones lose affection
+  for (const a of g.livestock) {
+    if (a.fed) { a.product = a.affection >= 6 && Math.random() < 0.4 ? 2 : 1; summary.products++; }
+    else if (a.affection > 0) a.affection--;
+    a.fed = false;
+  }
   for (const n of Object.values(g.npcs)) { n.talkedToday = false; n.giftedToday = false; }
+  // the village eats
+  if (kz.granary >= RATION_PER_DAY) { kz.granary -= RATION_PER_DAY; kz.hungerDays = 0; }
+  else {
+    kz.granary = 0; kz.hungerDays++; g.stats.hungerDaysTotal++;
+    kz.solidarity = Math.max(0, kz.solidarity - 4);
+    summary.hunger = kz.hungerDays;
+  }
   // calendar
   g.dayIndex++; g.stats.daysPlayed++;
   g.time.day++; g.time.minute = 6 * 60;
+  // mid-season inspection
+  if (g.time.day === 8) {
+    const r = kz.delivered / kz.quota;
+    if (r >= 0.7 && !kz.counterPlan) {
+      const extra = Math.ceil(kz.quota * 0.25 / 5) * 5;
+      kz.quota += extra; kz.counterPlan = true;
+      summary.events.push({ tone: 'warn', text: `Volkov "volunteered" the kolkhoz for a counter-plan: quota raised by ${extra} poods. Meet it for a bonus.` });
+      telegram(g, `TO CHAIRMAN STOP KRASNOPOLYE TEMPO NOTED STOP KOLKHOZ HAS VOLUNTEERED COUNTER PLAN PLUS ${extra} POODS STOP NEW QUOTA ${kz.quota} STOP BONUS ON FULFILMENT STOP`);
+    } else if (r < 0.3) {
+      kz.solidarity = Math.max(0, kz.solidarity - 2);
+      summary.events.push({ tone: 'warn', text: `Mid-season inspection: only ${kz.delivered} of ${kz.quota} poods. Volkov has written to the district.` });
+      telegram(g, `TO CHAIRMAN STOP INSPECTION FINDS ${kz.delivered} OF ${kz.quota} POODS AT MID SEASON STOP ${kz.strikes ? `YOU ALREADY HAVE ${kz.strikes} FAILED PLAN${kz.strikes > 1 ? 'S' : ''} ON RECORD STOP ` : ''}SABOTAGE WILL BE PUNISHED STOP`);
+    }
+  }
   if (g.time.day > DAYS_PER_SEASON) {
-    const met = g.kolkhoz.delivered >= g.kolkhoz.quota;
+    const met = kz.delivered >= kz.quota;
     const prev = g.time.season;
     const idx = (SEASONS.indexOf(prev) + 1) % 4;
     g.time.season = SEASONS[idx]; g.time.day = 1;
     if (idx === 0) g.time.year++;
-    g.kolkhoz.solidarity = Math.max(0, g.kolkhoz.solidarity + (met ? 10 : -10));
-    if (met) { g.player.rubles += 200; g.kolkhoz.seasonsMet++; }
-    summary.seasonChange = { from: prev, to: g.time.season, met, delivered: g.kolkhoz.delivered, quota: g.kolkhoz.quota };
-    g.kolkhoz.quota = SEASON_QUOTA[g.time.season] + g.kolkhoz.seasonsMet * 5;
-    g.kolkhoz.delivered = 0;
-    g.telegrams.unshift({ id: `t${Date.now()}`, day: `${g.time.season} 1`, read: false,
-      text: met ? `TO CHAIRMAN STOP ${prev.toUpperCase()} PLAN FULFILLED STOP BONUS 200 RUBLES STOP NEW QUOTA ${g.kolkhoz.quota} POODS STOP`
-                : `TO CHAIRMAN STOP ${prev.toUpperCase()} PLAN NOT FULFILLED ${summary.seasonChange.delivered} OF ${summary.seasonChange.quota} STOP EXPLANATION EXPECTED STOP NEW QUOTA ${g.kolkhoz.quota} POODS STOP` });
+    const sc = { from: prev, to: g.time.season, met, delivered: kz.delivered, quota: kz.quota, counterPlan: kz.counterPlan };
+    summary.seasonChange = sc;
+    if (met) {
+      const bonus = 200 + (kz.counterPlan ? 150 : 0);
+      g.player.rubles += bonus; kz.seasonsMet++; sc.bonus = bonus;
+      kz.solidarity += 10;
+      if (kz.strikes > 0) { kz.strikes--; sc.cleared = true; }
+    } else {
+      kz.strikes++; g.stats.seasonsFailed++; sc.strikes = kz.strikes;
+      kz.solidarity = Math.max(0, kz.solidarity - 5);
+      if (kz.strikes < MAX_STRIKES) sc.penalty = requisition(g, kz.strikes);
+    }
+    kz.quota = SEASON_QUOTA[g.time.season] + kz.seasonsMet * 5;
+    kz.delivered = 0; kz.counterPlan = false;
+    telegram(g, met ? `TO CHAIRMAN STOP ${prev.toUpperCase()} PLAN FULFILLED STOP BONUS ${sc.bonus} RUBLES STOP NEW QUOTA ${kz.quota} POODS STOP`
+      : kz.strikes >= MAX_STRIKES ? `TO CHAIRMAN STOP THIRD FAILED PLAN STOP YOU ARE RELIEVED OF YOUR POST STOP REPORT TO DISTRICT COMMITTEE STOP`
+      : `TO CHAIRMAN STOP ${prev.toUpperCase()} PLAN NOT FULFILLED ${sc.delivered} OF ${sc.quota} STOP FAILED PLANS ON RECORD ${kz.strikes} OF ${MAX_STRIKES} STOP ${kz.strikes === 1 ? 'REQUISITION ORDERED' : 'SEED FUND CONFISCATED'} STOP NEW QUOTA ${kz.quota} POODS STOP`);
     for (const s of Object.values(g.soil)) {
       if (s.crop && !CROPS[s.crop.type].seasons.includes(g.time.season)) { s.crop = null; summary.withered++; }
     }
+    if (prev === 'winter' && !g.ending) g.ending = { id: judgeYear(g), final: false, seen: false };
   }
-  if (g.kolkhoz.resolutions.includes('literacy') && g.dayIndex % 7 === 0) for (const n of Object.values(g.npcs)) n.friendship = Math.min(10, n.friendship + 1);
+  kz.solidarity = Math.min(100, kz.solidarity);
+  // game over checks (these override a year-end verdict)
+  if (kz.strikes >= MAX_STRIKES) g.ending = { id: 'removed', final: true, seen: false };
+  else if (kz.hungerDays >= HUNGER_EXODUS_DAYS) g.ending = { id: 'exodus', final: true, seen: false };
+  if (kz.resolutions.includes('literacy') && g.dayIndex % 7 === 0) for (const n of Object.values(g.npcs)) n.friendship = Math.min(10, n.friendship + 1);
   // weather
   g.weather = g.forecast; g.forecast = rollWeather(g.time.season);
   if (g.weather === 'rain') for (const s of Object.values(g.soil)) s.watered = true;

@@ -3,6 +3,7 @@ import { ZONES } from '../game/maps.js';
 import { ITEMS, NPCS, CROPS, TOOLS_FOR_DEBRIS } from '../game/data.js';
 import * as A from '../game/actions.js';
 import { TILE, VIEW_W, VIEW_H, REACH, MIN_PER_SEC, WALK, SPRINT, TRACTOR, PORTAL_COOLDOWN } from './constants.js';
+import { TRACTOR_WEAR } from '../game/data.js';
 import { moveVector } from './input.js';
 import { sfx } from './audio.js';
 
@@ -43,7 +44,7 @@ function solidAt(g, zone, tx, ty) {
   if (zone.solid[ty][tx]) return true;
   if (zone.id === 'farm') {
     const d = g.debris[`${tx},${ty}`];
-    if (d === 'rock' || d === 'stump') return true;
+    if (d === 'rock' || d === 'stump' || d === 'scarecrow') return true;
   }
   return false;
 }
@@ -150,7 +151,7 @@ function treeAt(zone, tx, ty) {
 
 const OBJECT_ACTIONS = {
   sleep: 'Sleep', cook: 'Cook', craft: 'Craft', shop: 'Shop', assembly: 'Assembly',
-  deliver: 'Deliver', gosplan: 'Telegraph', refill: 'Refill can', feed: 'Fill troughs', backpack: 'Backpack',
+  deliver: 'Deliver', granary: 'Granary', gosplan: 'Telegraph', refill: 'Refill can', feed: 'Fill troughs', backpack: 'Backpack',
 };
 
 // Returns { label, ok, run(sim,g,hooks) } describing what a click on tile (tx,ty) would do.
@@ -172,7 +173,7 @@ export function contextAt(sim, g, tx, ty) {
   if (g.tractor.zone === zone.id && !g.player.onTractor) {
     const t = g.tractor;
     if (tx + 0.5 > t.x - 1.2 && tx + 0.5 < t.x + 1.2 && ty + 0.5 > t.y - 1.2 && ty + 0.5 < t.y + 0.4) {
-      if (!t.repaired) return { label: 'Repair tractor', ok: true, act: () => A.repairTractor(g) };
+      if (!t.repaired) return { label: t.broken ? 'Fix broken tractor' : 'Repair tractor', ok: true, act: () => A.repairTractor(g) };
       if (tool === 'fuel') return { label: 'Refuel', ok: true, act: () => A.refuelTractor(g) };
       return { label: 'Drive tractor', ok: true, special: 'mount' };
     }
@@ -183,7 +184,7 @@ export function contextAt(sim, g, tx, ty) {
     const label = OBJECT_ACTIONS[obj.interact];
     if (obj.interact === 'refill') return { label, ok: tool === 'can', act: () => A.refill(g) };
     if (obj.interact === 'feed') return { label, ok: true, act: () => A.feedAnimals(g) };
-    const modal = { sleep: 'sleep', cook: 'stove', craft: 'workbench', shop: 'shop', assembly: 'assembly', deliver: 'deliver', gosplan: 'gosplan', backpack: 'backpack' }[obj.interact];
+    const modal = { sleep: 'sleep', cook: 'stove', craft: 'workbench', shop: 'shop', assembly: 'assembly', deliver: 'deliver', granary: 'granary', gosplan: 'gosplan', backpack: 'backpack' }[obj.interact];
     return { label, ok: true, modal: [modal, {}] };
   }
 
@@ -207,6 +208,7 @@ export function contextAt(sim, g, tx, ty) {
     if (d) {
       const need = TOOLS_FOR_DEBRIS[d];
       const ok = tool === need || (d === 'weed' && tool === 'hoe');
+      if (d === 'scarecrow') return { label: 'Take down scarecrow', ok, need: ITEMS[need].name, act: () => A.clearDebris(g, 'farm', tx, ty), swing: tool };
       return { label: `Clear ${d}`, ok, need: ITEMS[need].name, act: () => A.clearDebris(g, 'farm', tx, ty), swing: tool, drag: true };
     }
     const s = g.soil[key];
@@ -216,6 +218,7 @@ export function contextAt(sim, g, tx, ty) {
       return { label: s ? 'Tilled' : 'Till', ok: !s, act: () => A.till(g, tx, ty), swing: 'hoe', drag: true };
     }
     if (tool === 'can') return { label: 'Water', ok: !!s && !s.watered, act: () => A.water(g, tx, ty), swing: 'can', drag: true };
+    if (tool === 'scarecrow') return { label: 'Place scarecrow', ok: !s, act: () => A.placeScarecrow(g, tx, ty) };
     if (ITEMS[tool]?.kind === 'seed') return { label: `Sow ${CROPS[ITEMS[tool].crop].name}`, ok: !!s && !s.crop, act: () => A.plant(g, tx, ty), swing: 'seed', drag: true };
     if (s?.crop) return { label: `${CROPS[s.crop.type].name} · ${Math.min(s.crop.age, CROPS[s.crop.type].days)}/${CROPS[s.crop.type].days} days`, ok: false, info: true };
   }
@@ -235,7 +238,9 @@ function tractorPlow(g, tx, ty) {
   }
   if (!n) return { ok: false, msg: 'Nothing to plow here', sfx: 'deny' };
   t.fuel = Math.max(0, t.fuel - (g.kolkhoz.resolutions.includes('mtsfuel') ? 1 : 2));
-  return { ok: true, sfx: 'till', float: `Plowed ${n}` };
+  t.condition = Math.max(0, t.condition - TRACTOR_WEAR);
+  if (t.condition <= 0) { t.repaired = false; t.broken = true; return { ok: true, sfx: 'deny', float: `Plowed ${n}. The engine seized!`, breakdown: true }; }
+  return { ok: true, sfx: 'till', float: t.condition <= 20 ? `Plowed ${n} · engine knocking (${t.condition}%)` : `Plowed ${n}` };
 }
 
 function inReach(g, tx, ty) {
@@ -274,6 +279,7 @@ export function interact(sim, g, tx, ty, hooks, { fromDrag = false } = {}) {
   if (res.float) floatText(sim, tx + 0.5, ty, res.float, res.ok ? '#f1c40f' : '#e67e22');
   else if (res.msg && !res.ok && !fromDrag) floatText(sim, tx + 0.5, ty, res.msg, '#e67e22');
   if (res.msg && res.ok) hooks.toast(res.msg);
+  if (res.breakdown) { hooks.toast('The tractor broke down. Vasily can fix it with 1 part and 1 kerosene.'); toggleTractor(sim, g, hooks, true); }
   if (res.ok) {
     const col = c.swing === 'can' ? '#7fb3d5' : c.swing === 'pickaxe' ? '#9a9a9a' : '#5a4030';
     puff(sim, tx + 0.5, ty + 0.8, col, 5, 0.8);
@@ -282,9 +288,9 @@ export function interact(sim, g, tx, ty, hooks, { fromDrag = false } = {}) {
   return true;
 }
 
-export function toggleTractor(sim, g, hooks) {
+export function toggleTractor(sim, g, hooks, force = false) {
   const p = g.player, t = g.tractor;
-  if (p.onTractor) {
+  if (p.onTractor || force) {
     // dismount beside the tractor, on a free spot
     for (const [dx, dy] of [[0, 1.2], [1.3, 0], [-1.3, 0], [0, -1]]) {
       if (!boxBlocked(g, zoneOf(g), p.x + dx, p.y + dy, true)) {

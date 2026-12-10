@@ -131,3 +131,12 @@ button { font: inherit; cursor: pointer; }
   .slot { width: 32px; height: 32px; }
   .handbook { grid-template-columns: 1fr; }
 }
+
+.econ-row.warn span:last-child { color: var(--amber); }
+.econ-row.hungry span:last-child { color: #ff6b5b; animation: flicker 0.8s steps(2) infinite; }
+.ending { text-align: left; }
+.ending .verdict { font-family: var(--display); color: var(--gold); font-size: 15px; margin: 4px 0 8px; }
+.ending p { line-height: 1.5; }
+.ending .stats { columns: 2; font-size: 12px; margin: 8px 0; }
+.ending.final .verdict { color: #ff6b5b; }
+.ending .row { align-items: center; gap: 8px; }

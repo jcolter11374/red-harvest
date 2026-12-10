@@ -64,8 +64,12 @@ export default function App() {
     passOut: () => { toast('You collapse from exhaustion...'); sleep(true); },
     handleKey: (code) => {
       const g = gameRef.current;
-      if (code === 'Escape') { if (modalRef.current) setModal(null); else setModal({ name: 'handbook', data: {} }); return true; }
-      if (modalRef.current) return modalRef.current.name !== 'summary' ? false : (code === 'Enter' || code === 'Space') ? (setModal(null), true) : false;
+      const m = modalRef.current;
+      const pendingEnding = g.ending && (!g.ending.seen || g.ending.final);
+      if (m?.name === 'ending' && g.ending?.final) return true; // game over: only "Start a new game" leaves
+      if (m?.name === 'summary' && (code === 'Escape' || code === 'Enter' || code === 'Space')) { setModal(pendingEnding ? { name: 'ending', data: {} } : null); return true; }
+      if (code === 'Escape') { if (m) setModal(null); else setModal({ name: 'handbook', data: {} }); return true; }
+      if (m) return false;
       if (code.startsWith('Digit')) {
         const n = Number(code.slice(5));
         g.player.selected = n === 0 ? 9 : n - 1; notify(true); return true;
@@ -76,6 +80,9 @@ export default function App() {
       return false;
     },
   };
+
+  // a lost game (or an unread year-end verdict) greets you on load
+  useEffect(() => { const e = gameRef.current.ending; if (e && (e.final || !e.seen)) setModal({ name: 'ending', data: {} }); }, []); // eslint-disable-line
 
   // game loop
   useEffect(() => {
@@ -104,8 +111,8 @@ export default function App() {
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
-    const autosave = setInterval(() => { if (!modalRef.current) saveGame(g); }, 30000);
-    const onUnload = () => saveGame(g);
+    const autosave = setInterval(() => { if (!modalRef.current && !window.__rhResetting) saveGame(g); }, 30000);
+    const onUnload = () => { if (!window.__rhResetting) saveGame(g); };
     window.addEventListener('beforeunload', onUnload);
     return () => { cancelAnimationFrame(raf); input.dispose(); clearInterval(autosave); window.removeEventListener('beforeunload', onUnload); };
   }, []);
@@ -137,7 +144,7 @@ export default function App() {
   const ui = {
     g, sim: simRef.current, notify, toast, setModal, sleep, sfx,
     feedback: (res) => { if (res?.sfx) sfx(res.sfx); if (res?.msg) toast(res.msg); else if (res?.float) toast(res.float); notify(true); },
-    newGame: () => { clearSave(); window.location.reload(); },
+    newGame: () => { window.__rhResetting = true; clearSave(); window.location.reload(); }, // skip the unload save, or the old game comes back
     muted, toggleMute: () => { setMuted(!muted); setMute(!muted); },
     float: (text) => { const s = simRef.current; if (s) floatText(s, g.player.x, g.player.y - 1.6, text); },
   };

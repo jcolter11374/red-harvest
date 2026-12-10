@@ -237,6 +237,16 @@ export function drawDebris(c, type, tx, ty) {
     R(c, x + 2, y + 6, 12, 9, '#6f6f6f'); R(c, x + 3, y + 4, 9, 4, '#8a8a8a'); R(c, x + 4, y + 5, 3, 2, '#a5a5a5'); R(c, x + 2, y + 14, 12, 1, '#4a4a4a');
   } else if (type === 'stump') {
     R(c, x + 3, y + 7, 10, 8, '#6b4a2b'); R(c, x + 3, y + 5, 10, 4, '#a07a4a'); R(c, x + 6, y + 6, 4, 2, '#7a5a3a'); R(c, x + 1, y + 13, 3, 2, '#5a3a22'); R(c, x + 12, y + 13, 3, 2, '#5a3a22');
+  } else if (type === 'scarecrow') {
+    R(c, x + 7, y - 6, 2, 21, '#7a5230');            // post
+    R(c, x + 1, y - 1, 14, 2, '#7a5230');            // cross-bar
+    R(c, x + 3, y - 2, 10, 8, '#8b251a');            // red shirt
+    R(c, x + 6, y + 6, 4, 6, '#3a3a5a');             // trousers
+    R(c, x + 5, y - 11, 6, 6, '#e8d8a8');            // sack head
+    R(c, x + 4, y - 12, 8, 2, '#d4b04a'); R(c, x + 6, y - 14, 4, 2, '#d4b04a'); // straw hat
+    R(c, x + 6, y - 9, 1, 1, '#2a1a10'); R(c, x + 9, y - 9, 1, 1, '#2a1a10');
+    R(c, x + 1, y + 1, 2, 2, '#d4b04a'); R(c, x + 13, y + 1, 2, 2, '#d4b04a'); // straw hands
+    R(c, x + 4, y + 14, 8, 1, 'rgba(0,0,0,0.25)');
   } else {
     for (let i = 0; i < 5; i++) R(c, x + 3 + i * 2, y + 8 - (i % 2) * 3, 1, 7 + (i % 2) * 3, i % 2 ? '#6a8a2a' : '#4f7a22');
     R(c, x + 7, y + 4, 2, 2, '#d4c24a');
@@ -358,6 +368,16 @@ export function drawProp(c, o, ctx) {
     case 'icon':
       R(c, x + 2, y + 2, 12, 13, '#b8941f'); R(c, x + 4, y + 4, 8, 9, '#c9bfa8'); R(c, x + 6, y + 5, 4, 4, '#e0b080'); R(c, x + 5, y + 9, 6, 4, '#3a3a3a');
       break;
+    case 'granary': {
+      // grain bins with sacks; fill level shows how many days of food are stored
+      R(c, x + 1, y + 2, w - 2, h - 3, '#6b4a2b'); R(c, x + 1, y + 2, w - 2, 3, '#8a6a44');
+      const lvl = Math.max(0, Math.min(1, (ctx.granary || 0) / 42));
+      const fh = Math.round((h - 10) * lvl);
+      R(c, x + 3, y + h - 4 - fh, w - 6, fh, '#d9b86c');
+      for (let i = 0; i < 3; i++) R(c, x + 4 + i * 9, y + h - 6, 7, 6, '#c9b27a');
+      R(c, x + 3, y + 5, w - 6, 1, '#4a3020');
+      break;
+    }
     case 'chest':
       R(c, x + 1, y + 4, 14, 11, '#6b4a2b'); R(c, x + 1, y + 4, 14, 3, '#8a6a44'); R(c, x + 7, y + 7, 2, 3, '#d4af37');
       break;

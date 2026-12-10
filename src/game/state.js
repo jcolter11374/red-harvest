@@ -1,9 +1,9 @@
 // Persistent game state: creation, save, and backward-compatible hydration.
-import { NPCS, SEASON_QUOTA, HOTBAR_SIZE } from './data.js';
+import { NPCS, SEASON_QUOTA, HOTBAR_SIZE, START_GRANARY } from './data.js';
 import { mulberry } from './maps.js';
 
 export const SAVE_KEY = 'redHarvest.save.v2';
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 function initialDebris() {
   const rng = mulberry(1930);
@@ -23,6 +23,7 @@ export function newGame() {
   ['hoe', 'can', 'sickle', 'axe', 'pickaxe'].forEach((id, i) => { hotbar[i] = { id, qty: 1 }; });
   hotbar[5] = { id: 'seed_potato', qty: 12 };
   hotbar[6] = { id: 'seed_wheat', qty: 8 };
+  hotbar[7] = { id: 'hay', qty: 8 };
   return {
     version: SAVE_VERSION,
     player: { zone: 'isba', x: 7.5, y: 7.5, facing: 'down', energy: 100, maxEnergy: 100, rubles: 300, trudodni: 0, selected: 0, speedBuff: 0, onTractor: false, canWater: 20, canMax: 20 },
@@ -43,13 +44,14 @@ export function newGame() {
       { id: 'pestr', kind: 'chicken', name: 'Pestrushka', x: 10, y: 7, fed: false, product: false, affection: 0 },
     ],
     tractor: { zone: 'mts', x: 25, y: 16.5, condition: 0, fuel: 0, repaired: false },
-    kolkhoz: { solidarity: 20, granary: 0, quota: SEASON_QUOTA.spring, delivered: 0, resolutions: [], seasonsMet: 0 },
+    kolkhoz: { solidarity: 20, granary: START_GRANARY, quota: SEASON_QUOTA.spring, delivered: 0, resolutions: [], seasonsMet: 0, strikes: 0, hungerDays: 0, counterPlan: false, brigadeDay: 0 },
     npcs: Object.fromEntries(Object.keys(NPCS).map(id => [id, { friendship: 0, talkedToday: false, giftedToday: false, banterDay: 0 }])),
-    telegrams: [{ id: 't0', day: 'Spring 1', text: 'TO CHAIRMAN KOLKHOZ DAWN OF OCTOBER STOP SPRING SOWING QUOTA 30 POODS STOP DELIVER TO STATE WAGON BY DAY 14 STOP THE PLAN IS LAW STOP', read: false }],
+    telegrams: [{ id: 't0', day: 'Spring 1', text: 'TO CHAIRMAN KOLKHOZ DAWN OF OCTOBER STOP SPRING SOWING QUOTA 35 POODS STOP DELIVER TO STATE WAGON BY DAY 14 STOP THREE FAILED PLANS AND YOU WILL BE REPLACED STOP THE VILLAGE EATS FROM YOUR GRANARY STOP THE PLAN IS LAW STOP', read: false }],
     lastTelegramDay: 0,
     visualFilter: 'crisp',
     sprintToggle: false,
-    stats: { daysPlayed: 1 },
+    stats: { daysPlayed: 1, hungerDaysTotal: 0, seasonsFailed: 0, cropsLostToCrows: 0, requisitioned: 0 },
+    ending: null,   // { id, final, seen } once the year is judged or the game is lost
     log: [],
   };
 }
@@ -75,7 +77,10 @@ export function loadGame() {
   try {
     const raw = localStorage.getItem(SAVE_KEY) || localStorage.getItem('redHarvest.save');
     if (!raw) return null;
-    const g = hydrate(newGame(), JSON.parse(raw));
+    const saved = JSON.parse(raw);
+    const g = hydrate(newGame(), saved);
+    // v3 added a granary the village eats from; old saves had an unused 0
+    if ((saved.version || 0) < 3) g.kolkhoz.granary = Math.max(g.kolkhoz.granary || 0, START_GRANARY);
     g.version = SAVE_VERSION;
     return g;
   } catch (e) {

@@ -153,6 +153,7 @@ function buildInteriors(outdoor) {
   barn.objects.push(
     { type: 'trough', x: 2, y: 2, w: 4, h: 1, label: 'Feed Trough', interact: 'feed' },
     { type: 'trough', x: 10, y: 2, w: 4, h: 1, label: 'Feed Trough', interact: 'feed' },
+    { type: 'granary', x: 1, y: 3, w: 2, h: 2, label: 'Kolkhoz Granary', interact: 'granary' },
     { type: 'haybale', x: 1, y: 7, w: 1, h: 1, label: 'Hay' },
     { type: 'haybale', x: 14, y: 7, w: 1, h: 1, label: 'Hay' },
   );
