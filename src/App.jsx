@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { VIEW_W, VIEW_H } from './engine/constants.js';
+import { VIEW_W, VIEW_H, TILE } from './engine/constants.js';
 import { createInput } from './engine/input.js';
-import { clientToCanvas } from './engine/pointer.js';
-import { createSim, step, setPointer, interact, floatText, snapCamera } from './engine/sim.js';
+import { clientToCanvas, viewRect } from './engine/pointer.js';
+import { createSim, step, setPointer, pointerAct, floatText, snapCamera } from './engine/sim.js';
 import { createRenderer, render } from './engine/render.js';
 import { sfx, setMuted } from './engine/audio.js';
 import { newGame, loadGame, saveGame, clearSave } from './game/state.js';
@@ -10,12 +10,28 @@ import { endDay } from './game/actions.js';
 import { HOTBAR_SIZE } from './game/data.js';
 import HUD from './ui/HUD.jsx';
 import Modals from './ui/Modals.jsx';
+import TouchControls from './ui/TouchControls.jsx';
 
 const FILTERS = ['crisp', 'film', 'crt'];
 const MODAL_KEYS = { KeyI: 'backpack', KeyG: 'gosplan', KeyH: 'handbook', KeyM: 'map' };
 
+// Fade a HUD plaque while the chairman walks underneath it, so it never hides him or
+// the building he's heading for.
+function ghostHud(canvas, sim, g) {
+  const v = viewRect(canvas);
+  const px = v.left + (g.player.x * TILE - sim.cam.x) * v.scale;
+  const py = v.top + ((g.player.y - 1) * TILE - sim.cam.y) * v.scale;
+  const pad = 3 * TILE * v.scale;
+  for (const el of document.querySelectorAll('.hud .plaque')) {
+    const b = el.getBoundingClientRect();
+    const near = px > b.left - pad && px < b.right + pad && py > b.top - pad && py < b.bottom + pad;
+    el.classList.toggle('ghost', near && !el.matches(':hover'));
+  }
+}
+
 export default function App() {
   const canvasRef = useRef(null);
+  const textRef = useRef(null);
   const gameRef = useRef(null);
   if (!gameRef.current) gameRef.current = loadGame() || newGame();
   const simRef = useRef(null);
@@ -35,7 +51,7 @@ export default function App() {
 
   const setModal = useCallback((m) => {
     modalRef.current = m;
-    if (simRef.current) { simRef.current.paused = !!m; simRef.current.pointer.down = false; }
+    if (simRef.current) { simRef.current.paused = !!m; simRef.current.pointer.down = false; simRef.current.pointer.path = []; simRef.current.approach = null; }
     inputRef.current?.clear();
     setModalState(m);
   }, []);
@@ -85,7 +101,7 @@ export default function App() {
     inputRef.current = input;
     const sim = createSim(g);
     simRef.current = sim;
-    const r = createRenderer(canvas);
+    const r = createRenderer(canvas, textRef.current);
     const hooks = {
       notify: (f) => hooksRef.current.notify(f),
       toast: (m) => hooksRef.current.toast(m),
@@ -95,12 +111,13 @@ export default function App() {
     };
     sim.hooks = hooks;
     window.__redHarvest = { game: g, sim }; // handy for debugging in the console
-    let last = performance.now(), raf;
+    let last = performance.now(), raf, frames = 0;
     const frame = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       step(sim, g, dt, input, hooks);
       render(r, sim, g);
+      if (++frames % 6 === 0) ghostHud(canvas, sim, g);
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
@@ -123,9 +140,17 @@ export default function App() {
     e.currentTarget.setPointerCapture?.(e.pointerId);
     sim.pointer.down = true;
     sim.pointer.lastTile = `${sim.hover.tx},${sim.hover.ty}`;
-    interact(sim, gameRef.current, sim.hover.tx, sim.hover.ty, hooksRef.current);
+    sim.pointer.lastHover = { ...sim.hover };
+    sim.pointer.path = [];
+    pointerAct(sim, gameRef.current, sim.hover.tx, sim.hover.ty, hooksRef.current);
   };
-  const onPointerUp = () => { if (simRef.current) { simRef.current.pointer.down = false; simRef.current.pointer.lastTile = null; } };
+  const onPointerUp = (e) => {
+    const s = simRef.current; if (!s) return;
+    s.pointer.down = false; s.pointer.lastTile = null; s.pointer.lastHover = null;
+    // let a row that's still being walked finish; a plain click has nothing queued
+    if (!s.pointer.drag) s.pointer.path = [];
+    if (e?.pointerType === 'touch') { s.hover = null; s.pointer.inside = false; } // no lingering reticle under a lifted finger
+  };
   const onPointerLeave = () => { const s = simRef.current; if (s) { s.hover = null; s.pointer.inside = false; s.pointer.down = false; } };
   const onWheel = (e) => {
     const g = gameRef.current; if (modalRef.current) return;
@@ -157,9 +182,11 @@ export default function App() {
           onPointerLeave={onPointerLeave}
           onContextMenu={e => e.preventDefault()}
         />
+        <canvas ref={textRef} className="text-canvas" aria-hidden="true" />
         <div className="fx-overlay" />
       </div>
       <HUD ui={ui} />
+      <TouchControls input={inputRef} sim={simRef} ui={ui} />
       <div className="toasts">{toasts.map(t => <div key={t.id} className="toast">{t.text}</div>)}</div>
       {modal && <Modals modal={modal} ui={ui} />}
     </div>

@@ -5,6 +5,7 @@ import * as A from '../game/actions.js';
 import { drawCharacter } from '../engine/sprites.js';
 import { greeting, availableTopics, topicLine, lockedTopicCount, todaysBanter, answerBanter, GIFT_LINES, composeTelegram } from '../game/dialogue.js';
 import ItemIcon from './ItemIcon.jsx';
+import MapCanvas from './MapCanvas.jsx';
 
 function Frame({ title, sub, onClose, children, wide }) {
   return (
@@ -265,15 +266,19 @@ function Summary({ ui, data, close }) {
 }
 
 function MapView({ ui, close }) {
-  const { g } = ui;
-  const outdoor = ['forest', 'farm', 'village', 'mts'];
   return (
-    <Frame title="Map of Krasnopolye" sub="Walk into doorways or press E at them" onClose={close} wide>
-      <div className="map-row">
-        {['farm', 'village', 'mts'].map(z => <div key={z} className={`map-cell ${g.player.zone === z || ZONES[g.player.zone].portals.some(p => p.to === z) && ZONES[g.player.zone].indoor ? 'here' : ''}`}><b>{ZONES[z].label}</b><span className="tiny">{ZONES[z].objects.filter(o => o.type === 'building').map(o => o.label).join(' · ') || '—'}</span></div>)}
+    <Frame title="Map of Krasnopolye" sub="Walk through the gaps in the treeline to move between areas" onClose={close} wide>
+      <MapCanvas g={ui.g} sim={ui.sim} />
+      <div className="map-legend tiny">
+        <span><i style={{ background: '#f1c40f' }} />You</span>
+        <span><i style={{ background: '#c0392b' }} />State wagon</span>
+        <span><i style={{ background: '#5dade2' }} />Well</span>
+        <span><i style={{ background: '#3f6a26' }} />Sown soil</span>
+        <span><i style={{ background: '#2a1d14' }} />Tilled soil</span>
+        <span className="dim">Coloured dots are villagers</span>
+        <span className="grow" />
+        <span className="gold">{ZONES[ui.g.player.zone].indoor ? `You are inside: ${ZONES[ui.g.player.zone].label}` : `You are in: ${ZONES[ui.g.player.zone].label}`}</span>
       </div>
-      <div className="map-row"><div className={`map-cell ${g.player.zone === 'forest' ? 'here' : ''}`}><b>{ZONES.forest.label}</b><span className="tiny">Fishing pier · forage · timber (south of the fields)</span></div></div>
-      <p className="tiny dim">You are in: {ZONES[g.player.zone].label}. {outdoor.includes(g.player.zone) ? '' : 'Indoors.'}</p>
     </Frame>
   );
 }
@@ -284,7 +289,8 @@ function Handbook({ ui, close }) {
       <div className="handbook">
         <section><h3>Controls</h3><ul>
           <li><b>WASD / Arrows</b> move · <b>Shift</b> sprint · <b>R</b> toggle sprint</li>
-          <li><b>Click</b> a highlighted tile to act; <b>click and drag</b> to till, water, sow or harvest rows</li>
+          <li><b>Click</b> a tile to act, or to walk there if it's out of reach; <b>click and drag</b> to till, water, sow or harvest whole rows</li>
+          <li><b>Phones</b>: joystick bottom-left, Act / Eat / Run bottom-right, tap a tile to walk and act</li>
           <li><b>E / Space</b> act on the tile you face · <b>F</b> eat selected food</li>
           <li><b>1-0 / mouse wheel</b> choose belt slot</li>
           <li><b>I</b> backpack · <b>G</b> Gosplan · <b>M</b> map · <b>H</b> handbook · <b>V</b> visual filter · <b>Esc</b> close</li>
