@@ -34,6 +34,24 @@ PowerShell: `$env:ANTHROPIC_API_KEY="sk-ant-..."` before `npm run dev`. Check `h
 - Requests use low effort (fast, cheap in-character chat) and server-side refusal fallbacks (`fallbacks: "default"`), so a safety-classifier decline is retried on a fallback model instead of failing.
 - If credentials are missing or rejected, the server backs off and answers from local fallback lines; the dialogue box says "Offline reply" so you can tell.
 
+## Host it online (Render)
+
+The repo includes a `render.yaml` blueprint for Render's free web service tier.
+
+1. Sign in at [render.com](https://render.com) with GitHub and give Render access to this repo.
+2. Open https://render.com/deploy?repo=https://github.com/jcolter11374/red-harvest and click **Apply**.
+3. When asked, paste your `ANTHROPIC_API_KEY` (from https://console.anthropic.com). Optionally set `GAME_PASSWORD` to keep the game private; leave it blank to make it public.
+4. Wait for the build, then open the `https://red-harvest-....onrender.com` URL Render shows.
+
+Every push to `main` redeploys automatically. Free services sleep after a period without visitors, so the first load after a quiet spell takes about a minute.
+
+Spending protection (all adjustable in Render's Environment tab):
+
+- `AI_PER_IP_PER_HOUR` (default 60): Claude calls per visitor per hour.
+- `AI_DAILY_LIMIT` (default 1000): Claude calls per day for the whole site.
+- Past either cap, the game quietly falls back to its offline lines.
+- Also set a monthly spend limit for the key in the Anthropic Console.
+
 ## Controls
 
 | Input | Action |

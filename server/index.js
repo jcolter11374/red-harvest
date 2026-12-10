@@ -58,7 +58,38 @@ function contextLine(c = {}) {
 
 // ---------- app ----------
 const app = express();
+app.set('trust proxy', 1); // behind Render/most hosts' load balancer: use the real client IP
 app.use(express.json({ limit: '32kb' }));
+
+// Optional site password (set GAME_PASSWORD when hosting publicly). Browser shows a login prompt;
+// any username works.
+const PASSWORD = process.env.GAME_PASSWORD;
+if (PASSWORD) {
+  app.use((req, res, next) => {
+    if (req.path === '/healthz') return next();
+    const [, b64] = (req.headers.authorization || '').split(' ');
+    const pass = b64 ? Buffer.from(b64, 'base64').toString().split(':').slice(1).join(':') : null;
+    if (pass === PASSWORD) return next();
+    res.set('WWW-Authenticate', 'Basic realm="Red Harvest"').status(401).send('Password required');
+  });
+}
+app.get('/healthz', (req, res) => res.send('ok'));
+
+// Spending guard for Claude calls: per-visitor and whole-site daily caps.
+const PER_IP_PER_HOUR = Number(process.env.AI_PER_IP_PER_HOUR) || 60;
+const DAILY_LIMIT = Number(process.env.AI_DAILY_LIMIT) || 1000;
+const ipHits = new Map();
+let day = new Date().toDateString(), dayCount = 0;
+function aiAllowed(req) {
+  const now = Date.now();
+  if (new Date().toDateString() !== day) { day = new Date().toDateString(); dayCount = 0; }
+  if (dayCount >= DAILY_LIMIT) return false;
+  const hits = (ipHits.get(req.ip) || []).filter(t => now - t < 3600_000);
+  if (hits.length >= PER_IP_PER_HOUR) { ipHits.set(req.ip, hits); return false; }
+  hits.push(now); ipHits.set(req.ip, hits); dayCount++;
+  if (ipHits.size > 5000) ipHits.clear();
+  return true;
+}
 
 app.get('/api/health', (req, res) => {
   const off = !client || Date.now() < offlineUntil;
@@ -94,13 +125,14 @@ Reply in character to what the Chairman (the player) says, in 1 to 4 sentences o
   else msgs.push({ role: 'user', content: q });
 
   try {
+    if (!aiAllowed(req)) throw Object.assign(new Error('limit'), { limited: true });
     const text = await callClaude({ system, messages: msgs, maxTokens: 2000 });
     res.json({ text, source: 'claude' });
   } catch (e) {
     const topics = NPC_TOPICS[npcId];
     const pick = topics[Math.floor(Math.random() * topics.length)][1];
-    res.json({ text: pick, source: 'offline', note: Date.now() < offlineUntil || !client ? offlineReason : e.refusal ? 'declined' : 'error' });
-    if (!e.offline) console.warn('[dialogue]', e.message);
+    res.json({ text: pick, source: 'offline', note: e.limited ? 'Claude usage limit reached for now' : Date.now() < offlineUntil || !client ? offlineReason : e.refusal ? 'declined' : 'error' });
+    if (!e.offline && !e.limited) console.warn('[dialogue]', e.message);
   }
 });
 
@@ -117,12 +149,13 @@ app.post('/api/gosplan/dispatch', async (req, res) => {
 
 You write telegrams from the District Party Committee and Gosplan to the Chairman of kolkhoz "Dawn of October". Write exactly one telegram in period telegraphese: ALL CAPS, very short clauses separated by " STOP ", 20 to 45 words, beginning "TO CHAIRMAN". React to the farm's actual situation (quota progress, days left, weather, tractor, crops). Mix pressure, praise or warnings as fits; occasionally include a concrete directive or small rumour. Output only the telegram text.`;
   try {
+    if (!aiAllowed(req)) throw Object.assign(new Error('limit'), { limited: true });
     const text = await callClaude({ system, messages: [{ role: 'user', content: contextLine(context) }], maxTokens: 1500 });
     res.json({ text: text.replace(/\s+/g, ' ').toUpperCase(), source: 'claude' });
   } catch (e) {
     const f = FALLBACK_DISPATCHES[Math.floor(Math.random() * FALLBACK_DISPATCHES.length)];
-    res.json({ text: f(context), source: 'offline', note: Date.now() < offlineUntil || !client ? offlineReason : e.refusal ? 'declined' : 'error' });
-    if (!e.offline) console.warn('[dispatch]', e.message);
+    res.json({ text: f(context), source: 'offline', note: e.limited ? 'Claude usage limit reached for now' : Date.now() < offlineUntil || !client ? offlineReason : e.refusal ? 'declined' : 'error' });
+    if (!e.offline && !e.limited) console.warn('[dispatch]', e.message);
   }
 });
 
@@ -132,5 +165,5 @@ app.use(express.static(dist));
 app.get(/^\/(?!api\/).*/, (req, res, next) => res.sendFile(path.join(dist, 'index.html'), err => err && next()));
 
 app.listen(PORT, () => {
-  console.log(`Red Harvest server on http://localhost:${PORT}  (model ${MODEL}${client ? '' : ', offline mode'})`);
+  console.log(`Red Harvest server on port ${PORT}  (model ${MODEL}${client ? '' : ', offline mode'}${PASSWORD ? ', password on' : ''}; AI caps ${PER_IP_PER_HOUR}/visitor/hour, ${DAILY_LIMIT}/day)`);
 });

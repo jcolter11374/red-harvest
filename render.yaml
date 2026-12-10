@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: red-harvest
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: ANTHROPIC_API_KEY
+        sync: false          # paste your key in the Render dashboard when prompted
+      - key: GAME_PASSWORD
+        sync: false          # optional: leave blank for a public game
+      - key: CLAUDE_MODEL
+        value: claude-opus-5-5
+      - key: AI_PER_IP_PER_HOUR
+        value: "60"
+      - key: AI_DAILY_LIMIT
+        value: "1000"
