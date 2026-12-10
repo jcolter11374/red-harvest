@@ -72,30 +72,13 @@ export const RECIPES = {
 export const SHOP_STOCK = ['seed_potato', 'seed_wheat', 'seed_barley', 'seed_flax', 'seed_beet', 'seed_sunflower', 'seed_cabbage', 'seed_rye', 'fuel', 'parts'];
 
 export const NPCS = {
-  marfa:   { short: 'Marfa', name: 'Babushka Marfa', title: 'Village elder',        zone: 'village',   x: 15, y: 14, shirt: '#7b3f8c', skirt: '#4a2a5a', hair: '#d8d4cc', kerchief: '#c0392b', likes: ['cabbage', 'mushroom', 'berries'],
-             greeting: 'Ah, Chairman. Sit, sit. My knees know the weather before the radio does.' },
-  vasily:  { short: 'Vasily', name: 'Vasily Petrov',  title: 'MTS mechanic',         zone: 'workshop',  x: 5, y: 4,   shirt: '#3a4a6a', pants: '#2a2a2a', hair: '#3a2a1a', cap: '#2c3e50', likes: ['fuel', 'parts', 'pike'],
-             greeting: 'The Fordson coughs like a consumptive goat. Bring me parts and I will make her sing.' },
-  volkov:  { short: 'Volkov', name: 'Commissar Volkov', title: 'District plenipotentiary', zone: 'selsoviet', x: 8, y: 3, shirt: '#4b5320', pants: '#2b2f1a', hair: '#1a1a1a', cap: '#4b5320', commissar: true, likes: ['sterlet', 'wheat'],
-             greeting: 'Chairman. The Plan does not wait for the weather. How stands the quota?' },
-  anya:    { short: 'Anya', name: 'Anya Sokolova',  title: 'Milkmaid & brigade leader', zone: 'barn',  x: 9, y: 5,   shirt: '#c0392b', skirt: '#6b2a20', hair: '#c98b3a', kerchief: '#f1c40f', likes: ['milk', 'sunflower', 'shchi'],
-             greeting: 'Zorka gave four liters this morning! If only the new calves were half so cooperative.' },
-  pyotr:   { short: 'Pyotr', name: 'Pyotr the Ferryman', title: 'Fisherman',        zone: 'forest',    x: 22, y: 14,  shirt: '#5a6b4a', pants: '#3a3020', hair: '#8a8a8a', cap: '#5a4a3a', likes: ['ukha', 'wood', 'perch'],
-             greeting: 'The Volga gives, the Volga takes. Today she is in a giving mood, I think.' },
+  marfa:   { short: 'Marfa', name: 'Babushka Marfa', title: 'Village elder',        zone: 'village',   x: 15, y: 14, shirt: '#7b3f8c', skirt: '#4a2a5a', hair: '#d8d4cc', kerchief: '#c0392b', likes: ['cabbage', 'mushroom', 'berries'], },
+  vasily:  { short: 'Vasily', name: 'Vasily Petrov',  title: 'MTS mechanic',         zone: 'workshop',  x: 5, y: 4,   shirt: '#3a4a6a', pants: '#2a2a2a', hair: '#3a2a1a', cap: '#2c3e50', likes: ['fuel', 'parts', 'pike'], },
+  volkov:  { short: 'Volkov', name: 'Commissar Volkov', title: 'District plenipotentiary', zone: 'selsoviet', x: 8, y: 3, shirt: '#4b5320', pants: '#2b2f1a', hair: '#1a1a1a', cap: '#4b5320', commissar: true, likes: ['sterlet', 'wheat'], },
+  anya:    { short: 'Anya', name: 'Anya Sokolova',  title: 'Milkmaid & brigade leader', zone: 'barn',  x: 9, y: 5,   shirt: '#c0392b', skirt: '#6b2a20', hair: '#c98b3a', kerchief: '#f1c40f', likes: ['milk', 'sunflower', 'shchi'], },
+  pyotr:   { short: 'Pyotr', name: 'Pyotr the Ferryman', title: 'Fisherman',        zone: 'forest',    x: 22, y: 14,  shirt: '#5a6b4a', pants: '#3a3020', hair: '#8a8a8a', cap: '#5a4a3a', likes: ['ukha', 'wood', 'perch'], },
 };
 
-export const NPC_TOPICS = {
-  marfa:  [['The old village', 'Before the kolkhoz, every family had its strip of land and its own quarrels. Now we quarrel together, which is at least more efficient.'],
-           ['Cooking advice', 'Shchi needs cabbage and a potato, nothing more. A tired chairman eats it and works till dusk.']],
-  vasily: [['The tractor', 'Bring two sets of tractor parts and some kerosene. Craft parts at my workbench from stone and wood, or buy them at the Selpo.'],
-           ['Machine-Tractor Station', 'One tractor for three villages. Everyone wants her in the same week.']],
-  volkov: [['The quota', 'Deliver the poods to the rail wagon on your farm before the fourteenth day. Moscow counts every sack.'],
-           ['The Assembly', 'Resolutions are passed in this hall. Spend the collective\'s solidarity wisely.']],
-  anya:   [['The livestock', 'Fill the troughs each day and you will find milk and eggs the next morning.'],
-           ['Shock workers', 'Give the brigades a ration bonus and they will work like Stakhanov himself.']],
-  pyotr:  [['Fishing', 'Craft a rod at Vasily\'s workbench: four wood, three fiber. Then click the river from the pier.'],
-           ['The forest', 'Birch boletes after rain, lingonberries along the bank. Take only what you need.']],
-};
 
 export const RESOLUTIONS = [
   { id: 'electrification', name: 'Electrification of Krasnopolye', cost: { rubles: 400, solidarity: 10 }, effect: 'Lamps glow at night; days feel longer (+60 min before pass-out).' },

@@ -44,7 +44,7 @@ export function newGame() {
     ],
     tractor: { zone: 'mts', x: 25, y: 16.5, condition: 0, fuel: 0, repaired: false },
     kolkhoz: { solidarity: 20, granary: 0, quota: SEASON_QUOTA.spring, delivered: 0, resolutions: [], seasonsMet: 0 },
-    npcs: Object.fromEntries(Object.keys(NPCS).map(id => [id, { friendship: 0, talkedToday: false, giftedToday: false }])),
+    npcs: Object.fromEntries(Object.keys(NPCS).map(id => [id, { friendship: 0, talkedToday: false, giftedToday: false, banterDay: 0 }])),
     telegrams: [{ id: 't0', day: 'Spring 1', text: 'TO CHAIRMAN KOLKHOZ DAWN OF OCTOBER STOP SPRING SOWING QUOTA 30 POODS STOP DELIVER TO STATE WAGON BY DAY 14 STOP THE PLAN IS LAW STOP', read: false }],
     lastTelegramDay: 0,
     visualFilter: 'crisp',

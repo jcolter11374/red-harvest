@@ -2,55 +2,19 @@
 
 A top-down 16-bit farming and village RPG set in the Volga basin during the First Five-Year Plan. You are the new Chairman of kolkhoz "Dawn of October": clear and farm the field, care for the herd, repair the MTS tractor, keep the five villagers on side and deliver the seasonal Gosplan quota.
 
-Villager conversations and Gosplan telegrams are written live by **Claude** through a small Express server. Without credentials the game still works with curated offline lines.
+It is a static browser game: no server, no accounts, no API keys. Saves live in the browser.
 
-## Run it
+## Play it
 
-Requires Node.js 20 or newer.
+Online: https://jcolter11374.github.io/red-harvest/ (deployed by GitHub Actions on every push to `main`).
+
+Locally (Node.js 20+):
 
 ```bash
 npm install
-npm run dev          # Vite client on http://localhost:5173 + API server on :8787
+npm run dev          # http://localhost:5173
+npm run build        # static files in dist/
 ```
-
-Production build:
-
-```bash
-npm run build
-npm start            # serves the game and the API on http://localhost:8787
-```
-
-### Turning on Claude
-
-The server uses the official Anthropic SDK and picks up credentials automatically:
-
-```bash
-ant auth login                       # or set ANTHROPIC_API_KEY
-```
-
-PowerShell: `$env:ANTHROPIC_API_KEY="sk-ant-..."` before `npm run dev`. Check `http://localhost:8787/api/health`.
-
-- Model: `claude-opus-5-5` by default; override with `CLAUDE_MODEL` (for example `CLAUDE_MODEL=claude-sonnet-5-5` for a cheaper Sonnet).
-- Requests use low effort (fast, cheap in-character chat) and server-side refusal fallbacks (`fallbacks: "default"`), so a safety-classifier decline is retried on a fallback model instead of failing.
-- If credentials are missing or rejected, the server backs off and answers from local fallback lines; the dialogue box says "Offline reply" so you can tell.
-
-## Host it online (Render)
-
-The repo includes a `render.yaml` blueprint for Render's free web service tier.
-
-1. Sign in at [render.com](https://render.com) with GitHub and give Render access to this repo.
-2. Open https://render.com/deploy?repo=https://github.com/jcolter11374/red-harvest and click **Apply**.
-3. When asked, paste your `ANTHROPIC_API_KEY` (from https://console.anthropic.com). Optionally set `GAME_PASSWORD` to keep the game private; leave it blank to make it public.
-4. Wait for the build, then open the `https://red-harvest-....onrender.com` URL Render shows.
-
-Every push to `main` redeploys automatically. Free services sleep after a period without visitors, so the first load after a quiet spell takes about a minute.
-
-Spending protection (all adjustable in Render's Environment tab):
-
-- `AI_PER_IP_PER_HOUR` (default 60): Claude calls per visitor per hour.
-- `AI_DAILY_LIMIT` (default 1000): Claude calls per day for the whole site.
-- Past either cap, the game quietly falls back to its offline lines.
-- Also set a monthly spend limit for the key in the Anthropic Console.
 
 ## Controls
 
@@ -68,14 +32,13 @@ Spending protection (all adjustable in Render's Environment tab):
 ## How the code is laid out
 
 ```
-server/index.js        Express API: /api/village/dialogue, /api/gosplan/dispatch, /api/health (Claude + fallbacks)
-server/personas.js     World brief and the five villager personas
 src/App.jsx            Canvas, requestAnimationFrame loop, pointer events, throttled HUD sync
 src/engine/input.js    Keyboard state in a plain object; cleared on window blur / tab hide
 src/engine/pointer.js  Letterbox-correct client -> canvas projection
 src/engine/sim.js      Movement, corner-sliding collision, portals with cooldown, camera, context actions
 src/engine/render.js   Clear -> ground cache -> soil -> Y-sorted entities -> world UI -> lighting -> weather
 src/engine/sprites.js  Procedural pixel art (no image assets)
+src/game/dialogue.js   Villager greetings, topics, daily banter choices, gift reactions, telegram generator
 src/game/*.js          Data, maps (9 zones), rules (pure transitions), save/load with hydration
 src/ui/*.jsx           Constructivist HUD plaques and modal windows
 ```
@@ -98,8 +61,8 @@ Design choices from the implementation plan:
 6. **Doorways**: walk out of the Isba, then stand still for two seconds just outside: you stay outside. Walk back in and out of every building.
 7. **Depth**: walk behind the Isba, barn and forest trees; the player is hidden behind them and drawn in front when below them.
 8. **Labels and HUD**: the calendar shows the right zone name in every interior; the top strip does not overlap the corner plaques; the hotbar tooltip shows price and energy.
-9. **Villagers**: talk to Marfa (village), Volkov (Selsoviet), Anya (barn), Vasily (workshop), Pyotr (forest pier). Volkov wears his commissar uniform. Ask a free-form question; with credentials the reply is labelled "Voiced by Claude".
-10. **Telegraph**: press G, "Receive today's dispatch"; a new period telegram appears (once per day).
+9. **Villagers**: talk to Marfa (village), Volkov (Selsoviet), Anya (barn), Vasily (workshop), Pyotr (forest pier). Volkov wears his commissar uniform. Each greets you differently by time, weather and quota progress, asks one question a day with answer choices, and unlocks personal stories at friendship 4 and 7.
+10. **Telegraph**: press G, "Receive today's dispatch"; a telegram reacting to your quota, crops, tractor and season appears (once per day).
 11. **Economy loop**: buy seeds at the Selpo, sell produce, deliver crops at the red wagon and watch the quota bar fill.
 12. **Tractor**: craft or buy 2 tractor parts and 1 kerosene, click the tractor at the MTS to repair, click again to drive, select the hoe and plow 3×3 on the field, press E to park.
 13. **Night and seasons**: stay up past 18:00 to see lighting and window glow; at 24:00 you collapse and lose 20 ₽. Play through day 14 to see the season change and quota result.

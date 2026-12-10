@@ -1,0 +1,250 @@
+// Hand-written dialogue for the five villagers and the Gosplan telegraph.
+// Lines react to season, weather, time of day, quota progress, friendship and farm events.
+import { CROPS } from './data.js';
+
+const pick = (arr, seed) => arr[Math.abs(Math.floor(seed)) % arr.length];
+const hour = g => Math.floor(g.time.minute / 60);
+const daysLeft = g => 14 - g.time.day;
+const quotaRatio = g => g.kolkhoz.delivered / g.kolkhoz.quota;
+// how the plan is going: ahead / ontrack / behind / critical / done
+export function planState(g) {
+  if (g.kolkhoz.delivered >= g.kolkhoz.quota) return 'done';
+  const expected = g.time.day / 14;
+  const r = quotaRatio(g);
+  if (r >= expected + 0.1) return 'ahead';
+  if (r >= expected - 0.15) return 'ontrack';
+  if (daysLeft(g) <= 3) return 'critical';
+  return 'behind';
+}
+const tier = f => (f >= 7 ? 2 : f >= 3 ? 1 : 0);
+const ripeCount = g => Object.values(g.soil).filter(s => s.crop?.ready).length;
+const growing = g => Object.values(g.soil).filter(s => s.crop).length;
+
+// ---------------------------------------------------------------- greetings
+// Each entry: [condition(g, n) -> bool, text or [variants]]. First match wins; the
+// final pools are tiered by friendship.
+const GREETINGS = {
+  marfa: [
+    [g => hour(g) < 8, ['Up with the rooster, Chairman? Good. The rooster is the only one in this village who never misses a day.', 'Morning dew on the cabbages. That is the earth saying thank you before you have even started.']],
+    [g => hour(g) >= 20, ['It is late, golubchik. Even Stalin sleeps, they say. Go home to your stove.', 'The stars are out. My mother used to say each one is a soul counting the sheaves below.']],
+    [g => g.weather === 'rain', ['Rain! My knees told me yesterday. Never trust the radio over an old woman\'s knees.', 'Let it rain. Every drop is one less bucket for you to carry from the well.']],
+    [g => g.weather === 'snow', ['Snow on the roofs, smoke from the chimneys. Krasnopolye looks like a painted box in winter.']],
+    [g => planState(g) === 'critical', ['They say Volkov has been writing letters at night. Fill that wagon, child, before his pen gets any busier.']],
+    [g => planState(g) === 'done', ['The quota is met! I lit a candle for you. Do not tell the Commissar.']],
+    [g => g.time.season === 'autumn' && g.time.day <= 2, ['Autumn already. Time to salt the cabbage and patch the felt boots.']],
+  ],
+  vasily: [
+    [g => !g.tractor.repaired && g.time.day >= 5, ['Still no parts? The Fordson is sulking in her bay like a jilted bride. Two sets of parts, one can of kerosene.']],
+    [g => g.tractor.repaired && g.tractor.fuel < 15, ['Her tank is nearly dry, Chairman. A tractor runs on kerosene, not on slogans.']],
+    [g => g.tractor.repaired, ['She runs! Every time I hear that engine I could kiss the district committee. Almost.', 'Treat her gently in the furrows. Second gear, never third, and she will plow until Judgement Day.']],
+    [g => hour(g) < 8, ['Morning. Tea is stewed, the stove is lit, the wrenches are cold. Normal day at the MTS.']],
+    [g => g.weather === 'rain', ['Rain gets in the magneto. I spend half of spring drying spark plugs on the stove.']],
+    [g => planState(g) === 'behind', ['Three kolkhozes wait for the one tractor. If your fields are slow, mine are slow. We are chained together, you and I.']],
+  ],
+  volkov: [
+    [g => planState(g) === 'done', ['The plan for this season is fulfilled. I will report it to the district. You have done well, Chairman. Do not let it go to your head.']],
+    [g => planState(g) === 'critical', ['Chairman. There are three days left and the wagon is half empty. The district does not accept weather as an explanation. Neither do I.']],
+    [g => planState(g) === 'behind', ['The figures are behind the line. Every pood we fail to deliver is a pood some worker in Stalingrad does not eat.']],
+    [g => planState(g) === 'ahead', ['Ahead of schedule. Good. I will tell the district nothing yet; they would only raise the quota.']],
+    [g => g.kolkhoz.resolutions.length === 0 && g.time.day > 7, ['The Assembly has passed no resolutions. A kolkhoz without resolutions is just a village that shares a barn.']],
+    [g => hour(g) >= 20, ['You find me still at my papers. The district wants a report by the first post, and the first post comes at five.']],
+  ],
+  anya: [
+    [g => g.livestock.some(a => a.product), ['Zorka is waiting for you, Chairman! Fresh milk. Do not make her wait, she sulks worse than Vasily.']],
+    [g => g.livestock.every(a => !a.fed) && hour(g) >= 14, ['The troughs are empty and the cows are mooing at me like I am the one who forgot. Please fill them, Chairman!']],
+    [g => g.livestock.every(a => a.fed), ['Everyone is fed! Listen to them chewing. That is the happiest sound in the whole Soviet Union.']],
+    [g => hour(g) < 8, ['Good morning! I have already milked, swept and read two pages of my primer. The primer is the hardest.']],
+    [g => g.weather === 'rain', ['Rain means everyone squeezes into the barn. Ryaba has claimed the hay bale and will not share it.']],
+  ],
+  pyotr: [
+    [g => g.weather === 'rain', ['Rain on the river. The pike rise to look at it. Good day for fishing, bad day for my bones.']],
+    [g => g.weather === 'snow', ['The Volga is grey and slow now. In a few weeks you will walk across her. Do not, unless I walk first.']],
+    [g => hour(g) >= 19, ['Evening is when the river talks. Sit, if you have time. You never have time, Chairman.']],
+    [g => hour(g) < 8, ['Mist on the water. The fish cannot see you, and you cannot see the fish. Very fair.']],
+    [g => g.time.season === 'summer', ['Summer. The boys swim off the pier and scare everything to Kazan. Patience.']],
+  ],
+};
+
+const GREETING_POOLS = {
+  marfa: [
+    ['Ah, Chairman. Sit, sit. My knees know the weather before the radio does.', 'You are the new one from the district? You look thin. Do they not feed chairmen?'],
+    ['There you are. I saved you a pirozhok. Cabbage, of course. What else is there?', 'Good to see you, golubchik. The village talks about you, mostly kindly.'],
+    ['My dear Chairman! Come, the samovar is still warm. You are like a grandson to me now, a grandson who works too hard.', 'I told the women at the well: this one has a good heart. Do not prove me wrong.'],
+  ],
+  vasily: [
+    ['Chairman. If you are here to tell me the tractor is urgent, everyone already has. Twice.', 'Mind the oil on the floor. Where are your boots from? The district? Thin soles.'],
+    ['Ah, the Chairman. Come, hold this wrench. No, the other end.', 'Chairman! Good. I need someone to complain to who is not a machine.'],
+    ['Comrade friend! Pour yourself tea. The good glass, not the one with the crack.', 'You know, the last chairman never came here. You come every day. I notice these things.'],
+  ],
+  volkov: [
+    ['Chairman. How stands the quota?', 'You are at your post. Good. Report.'],
+    ['Chairman. Sit. Not for long; the Plan is waiting, and so is my report.', 'Ah. You again. That is not a complaint.'],
+    ['Comrade Chairman. I am glad it is you and not someone else. That will not appear in any report.', 'Sit down, please. I have had nobody to speak to all week who was not afraid of me.'],
+  ],
+  anya: [
+    ['Oh! Chairman! Zorka gave four liters this morning. If only the new calves were half so cooperative.', 'Hello, Chairman. Mind the chickens, they bite the important people.'],
+    ['Chairman! Look, I wrote my name in chalk on the barn door. Anya. A-N-Y-A. Next week, Sokolova.', 'Good day! The brigade is in good spirits. Mostly because I bribed them with pies.'],
+    ['Chairman! You came! I wanted to show you, I read a whole newspaper page by myself yesterday!', 'My favourite chairman. Also my only chairman. Still my favourite.'],
+  ],
+  pyotr: [
+    ['The Volga gives, the Volga takes. Today she is in a giving mood, I think.', 'Chairman. You walk like a man with a list. Put the list down for a minute.'],
+    ['Ah, Chairman. The perch were asking after you.', 'Sit on the pier a while. The wood is warm.'],
+    ['Old friend. Yes, you are an old friend now. On the river, a year is a long time.', 'I sang for the fish this morning. They did not applaud, but they did not leave either.'],
+  ],
+};
+
+export function greeting(g, npcId) {
+  const n = g.npcs[npcId];
+  const seed = g.dayIndex * 7 + npcId.length * 13 + hour(g);
+  for (const [cond, text] of GREETINGS[npcId]) {
+    if (cond(g, n)) return Array.isArray(text) ? pick(text, seed) : text;
+  }
+  return pick(GREETING_POOLS[npcId][tier(n.friendship)], seed);
+}
+
+// ---------------------------------------------------------------- topics
+// Topics are menu choices. `minF` gates personal stories behind friendship.
+// `say` is a string, an array (tiered by friendship) or a function(g).
+export const TOPICS = {
+  marfa: [
+    { id: 'old', label: 'The old village', say: ['Before the kolkhoz, every family had its strip of land and its own quarrels. Now we quarrel together, which is at least more efficient.', 'My father had nine strips, scattered like breadcrumbs. He walked more than he plowed. Your one big field would have made him weep, from joy or anger, I never know which.', 'I will tell you a secret. I was afraid of the kolkhoz. Then the first year the barn was full, I cried. I am still a little afraid. Both things are true.'] },
+    { id: 'cook', label: 'Cooking advice', say: g => g.kolkhoz.resolutions.includes('rations') ? 'Now the brigades eat properly, I only cook for you. Shchi: one cabbage, one potato. Ukha: a perch and a potato. The stove in your isba does the rest.' : 'Shchi needs a cabbage and a potato, nothing more. Ukha needs a perch and a potato. Kasha needs barley and milk. A tired chairman eats and works till dusk.' },
+    { id: 'weather', label: 'What will the weather do?', say: g => ({ rain: 'Tomorrow it rains. Do not water, child, let the sky do the carrying.', snow: 'Tomorrow, snow. Bring in what you can.', overcast: 'Tomorrow, grey. Not rain, not sun. Like most of life.', clear: 'Tomorrow is clear. Water your beds tonight or first thing.' })[g.forecast] },
+    { id: 'sayings', label: 'Any wisdom for me?', say: g => pick(['A spoon is dear when lunch is near. Plant before you are hungry.', 'Do not spit in the well; you may need to drink from it. Be kind to Volkov.', 'The wolf is fed by its legs. So is the chairman.', 'Without labour you cannot pull even a fish out of the pond. Ask Pyotr.', 'Measure seven times, cut once. Till only what you can water.'], g.dayIndex) },
+    { id: 'family', label: 'Do you have family here?', minF: 4, say: 'Two sons. One went to the city to build tractors, one went to the Civil War and did not come back. I write to the first every month. I write to the second too, sometimes. I just do not post it.' },
+    { id: 'icon', label: 'About the corner in your house', minF: 7, say: 'Yes, there is an icon behind the portrait of Lenin. Do not look at me like that. Lenin faces the room; the saint faces the wall. They have an understanding.' },
+  ],
+  vasily: [
+    { id: 'tractor', label: 'The tractor', say: g => g.tractor.repaired ? `She is running. Fuel is at ${Math.round(g.tractor.fuel)} percent. Select your hoe while driving and you plow three by three. Refuel by clicking her with kerosene in hand.` : 'She needs two sets of tractor parts and one can of kerosene. Make parts at my workbench from six stone and four wood, or buy them at the Selpo. Then click her in the bay.' },
+    { id: 'mts', label: 'The Machine-Tractor Station', say: ['One tractor for three villages. Everyone wants her in the same week. The district promised five more. The district also promised me a new coat.', 'The MTS is the future, Chairman. A hundred horses in one iron body. Of course, the hundred horses never needed spare gaskets from Leningrad.', 'Between us, the Station is the only place in the district where a man is judged by whether the engine starts, not by what his grandfather owned. I like that.'] },
+    { id: 'tools', label: 'Tips for the field?', say: 'Rocks: pickaxe. Stumps: axe. Weeds: sickle or the hoe. Click and drag to work a whole row. And sleep, Chairman. A tired man drops the wrench on his own foot.' },
+    { id: 'war', label: 'Were you in the war?', minF: 4, say: 'Armoured train, Tsaritsyn, 1919. I kept the engine alive for eleven days with wire and prayer. Then I swore if I lived, I would only fix things that plow.' },
+    { id: 'anya', label: 'You and Anya?', minF: 7, say: 'What about me and Anya? She asks me to explain the carburettor. I explain the carburettor. For an hour. She is a very curious agronomist. That is all. Please do not tell Marfa.' },
+  ],
+  volkov: [
+    { id: 'quota', label: 'The quota', say: g => `This season: ${g.kolkhoz.quota} poods. Delivered: ${g.kolkhoz.delivered}. Days remaining: ${daysLeft(g)}. Deliver harvests to the red wagon on your farm's siding. Moscow counts every sack.` },
+    { id: 'assembly', label: 'The Village Assembly', say: 'Resolutions are passed at the table in this hall. They cost the treasury and they cost solidarity, which you earn by working with the people, not over them. Electrification, literacy, rations, fuel priority. Choose.' },
+    { id: 'kulaks', label: 'What are you looking for here?', say: ['Kulaks. Hoarders. Wreckers. The usual list.', 'Officially, kulaks and wreckers. In practice, I am looking for a reason to write that this village is loyal, so the district leaves it alone. Help me find that reason.', 'I am looking for a way to go home. My district has quotas for villages and quotas for enemies. I fill the first so I do not have to fill the second. Do you understand me, Chairman?'] },
+    { id: 'family', label: 'Where are you from?', minF: 4, say: 'Tver. My father was a railway clerk. He wanted me to be a railway clerk. Instead I am a clerk of men. He would say that is worse.' },
+    { id: 'doubt', label: 'Do you believe in all this?', minF: 7, say: 'I believe in tractors and schools and electric light in every isba. I believe in them so much that I do not let myself think about the rest. That is the most honest sentence I have said this year.' },
+  ],
+  anya: [
+    { id: 'animals', label: 'The livestock', say: 'Fill the troughs each day, both troughs, and you will find milk and eggs the next morning. Pet them too. Zorka gives more for a chairman who scratches her ears.' },
+    { id: 'brigade', label: 'The shock-worker brigade', say: g => g.kolkhoz.resolutions.includes('rations') ? 'Since the Assembly passed the rations, my girls work like Stakhanov himself. Well, like Stakhanov after lunch.' : 'Give the brigades a ration bonus at the Assembly and they will work like Stakhanov himself. Hungry hands drop sheaves.' },
+    { id: 'reading', label: 'How is your reading?', say: g => g.kolkhoz.resolutions.includes('literacy') ? 'The literacy circle meets every Tuesday now! I am the best in the class. Out of four. Babushka Marfa is second, but she cheats with her glasses.' : 'Slowly. I learn from the newspaper, but the newspaper only uses long words. If the Assembly made a literacy circle, I would be first in line.' },
+    { id: 'dream', label: 'What do you want to be?', minF: 4, say: 'An agronomist! With a white coat and a notebook full of numbers about soil. Vasily says agronomists never get their hands dirty. Vasily has never seen me test a field.' },
+    { id: 'mother', label: 'Your family?', minF: 7, say: 'Mama died in the bad winter of twenty-one. I was seven. Babushka Marfa took me in for a year. That is why I am so loud: in her house you had to be, or nobody heard you over the samovar.' },
+  ],
+  pyotr: [
+    { id: 'fishing', label: 'How do I fish?', say: 'Make a rod at Vasily\'s workbench: four wood, three fiber. Then stand on my pier, select the rod and click the water. Perch are common, pike less so, and sterlet... sterlet are for the patient and the lucky.' },
+    { id: 'forest', label: 'The forest', say: 'Birch boletes after rain, lingonberries along the bank. The axe takes two wood from a tree each day; the tree grows it back by morning. Take only what you need.' },
+    { id: 'river', label: 'Tell me about the Volga', say: ['Mother Volga. She was here before the Tsar, before the Soviets, before me. She will be here after the Five-Year Plan, and after the next one.', 'I ferried merchants, soldiers, priests, then soldiers again, then commissars. The river does not ask which side. Neither did I. It was a good job for not asking.', 'In 1921 I ferried hungry families from the south. Whole villages. Some did not get off on the other side. That is why I do not like empty wagons, Chairman.'] },
+    { id: 'song', label: 'Sing me something', minF: 4, say: 'Ey, ukhnem... Ey, ukhnem... One more time, ukhnem. The barge haulers\' song. My father hauled barges. I hauled a ferry. You haul a whole kolkhoz. It is the same song.' },
+    { id: 'kolkhoz', label: 'What do you think of the kolkhoz?', minF: 7, say: 'I think it is a big boat with many oars and one man shouting the rhythm. Good boats like that have crossed rivers. Bad ones have sunk. It depends on the man shouting, Chairman.' },
+  ],
+};
+
+export function availableTopics(g, npcId) {
+  const f = g.npcs[npcId].friendship;
+  return TOPICS[npcId].filter(t => !t.minF || f >= t.minF);
+}
+export function topicLine(g, npcId, topicId) {
+  const t = TOPICS[npcId].find(x => x.id === topicId);
+  if (!t) return '';
+  if (typeof t.say === 'function') return t.say(g);
+  if (Array.isArray(t.say)) return t.say[Math.min(t.say.length - 1, tier(g.npcs[npcId].friendship))];
+  return t.say;
+}
+export const lockedTopicCount = (g, npcId) => TOPICS[npcId].length - availableTopics(g, npcId).length;
+
+// ---------------------------------------------------------------- daily banter
+// One question per villager per day. Each answer: [label, reply, friendship delta, solidarity delta]
+export const BANTER = {
+  marfa: [
+    { q: 'Tell me honestly, Chairman. Is the district going to take the seed grain too?', a: [['No. I will fight for the seed grain.', 'Good. Say it to Volkov exactly that way, and look him in the eye.', 1, 1], ['I do not know.', 'An honest answer. Rarer than sterlet. Thank you.', 0.5, 0], ['That is not your concern, Babushka.', 'Everything in this village is my concern. I was here before the village had a name.', -0.5, -1]] },
+    { q: 'Will you come to Anya\'s name-day? There will be pies.', a: [['Of course. I will bring something.', 'Good boy. Something sweet, if you can find it.', 1, 1], ['If the quota allows.', 'The quota, the quota. One evening, Chairman. The wagon will not run away.', 0, 0]] },
+    { q: 'Do you believe in the house spirit, the domovoi?', a: [['I leave him bread every night.', 'Then your isba is safe. I knew I liked you.', 1, 0], ['A Chairman cannot believe in spirits.', 'A Chairman cannot say it out loud. That is different.', 0.5, 0]] },
+  ],
+  vasily: [
+    { q: 'Honest question. Horses or tractors?', a: [['Tractors. The future is iron.', 'Ha! Correct answer. I will tell the horses gently.', 1, 0], ['Horses. They do not need kerosene.', 'They need oats, which is kerosene for animals. But fine, fine.', 0.5, 0]] },
+    { q: 'The district wants me to work Sundays. What do you say?', a: [['I will write to them for you.', 'You would do that? Chairman, I owe you a bottle. Of oil. For the tractor.', 1.5, 1], ['The Plan needs it, Vasily.', 'The Plan does not need my back. But fine.', -0.5, 0]] },
+    { q: 'If I found a part on the black market, would you want to know?', a: [['No. Do it by the book.', 'By the book. Right. The book says parts arrive in 1932.', 0, 1], ['Just make sure it fits.', 'A practical man. We will get along.', 1, -0.5]] },
+  ],
+  volkov: [
+    { q: 'Someone in this village is hiding grain. Do you know who?', a: [['There is no hidden grain here.', 'I will write that. I hope it is true, for both our sakes.', 0.5, 2], ['I will look into it myself.', 'Good. Keep it in the village, Chairman. Things that leave the village do not come back.', 1, 0], ['Talk to Pyotr, he is strange.', 'Pyotr is seventy and talks to fish. I will pretend you did not say that.', -1, -2]] },
+    { q: 'The district asks for a speech for the harvest festival. Will you give it?', a: [['Gladly. For the collective!', 'Good. Short sentences. Many numbers.', 1, 1], ['You give it, Commissar.', 'I give every speech. They are tired of my voice. So am I.', 0.5, 0]] },
+    { q: 'Do you think the quotas are fair, Chairman?', a: [['The Plan is the Plan.', 'Correct. A safe answer for a dangerous question.', 0.5, 0], ['They are too high for this soil.', 'Hm. I did not hear that. But I will remember it was said honestly.', 1, 0]] },
+  ],
+  anya: [
+    { q: 'Should we name the new calf after the Chairman?', a: [['Only if it works as hard as I do.', 'Then it will be a very tired calf! Agreed.', 1, 1], ['Name it Traktor.', 'TRAKTOR! Vasily will be so happy he will cry.', 1, 0]] },
+    { q: 'Can I borrow your newspaper when you are done? I want to practise.', a: [['Take it now. I will read it later.', 'Spasibo! I will read every word, even the boring ones about steel.', 1.5, 0], ['After I read the directives.', 'Of course. I will wait. Patiently. Mostly patiently.', 0.5, 0]] },
+    { q: 'Do you think a girl from Krasnopolye could study in Saratov?', a: [['Yes. I will write you a letter of recommendation.', 'You would?! Chairman, I... thank you. I will make you proud.', 2, 1], ['Someday, after the harvest.', 'After the harvest. There is always a harvest. But I will hold you to it.', 0.5, 0]] },
+  ],
+  pyotr: [
+    { q: 'Would you rather catch a big fish once, or a small fish every day?', a: [['A small fish every day.', 'A sensible answer. That is how villages survive.', 1, 0], ['The big one.', 'A chairman\'s answer. Ambitious. Be careful, the big ones bite.', 0.5, 0]] },
+    { q: 'They want to dam the river one day for electricity. What do you think?', a: [['Light for every house. It is worth it.', 'Maybe. Light is good. I will miss the old river, that is all.', 0.5, 1], ['The river should stay as she is.', 'You surprise me, Chairman. Do not say that in the Selsoviet.', 1, -0.5]] },
+    { q: 'Sit with me a moment. No talking. Can you do that?', a: [['(Sit in silence.)', '...Thank you. That was the best conversation I have had all week.', 1.5, 0], ['I have too much to do.', 'Of course. Go. The river will wait. She is good at it.', -0.5, 0]] },
+  ],
+};
+
+export function todaysBanter(g, npcId) {
+  const n = g.npcs[npcId];
+  if (n.banterDay === g.dayIndex) return null;
+  const list = BANTER[npcId];
+  return { ...list[(g.dayIndex + npcId.charCodeAt(0)) % list.length], index: (g.dayIndex + npcId.charCodeAt(0)) % list.length };
+}
+export function answerBanter(g, npcId, answerIdx) {
+  const b = todaysBanter(g, npcId);
+  if (!b) return null;
+  const [, reply, df, ds] = b.a[answerIdx];
+  const n = g.npcs[npcId];
+  n.banterDay = g.dayIndex;
+  n.friendship = Math.max(0, Math.min(10, n.friendship + df));
+  g.kolkhoz.solidarity = Math.max(0, g.kolkhoz.solidarity + ds);
+  return { reply, df };
+}
+
+// ---------------------------------------------------------------- gift reactions
+export const GIFT_LINES = {
+  loved: { marfa: 'Oh! You remembered what I like. Come here, let me pinch your cheek.', vasily: 'Now THIS is a gift. Chairman, you understand a mechanic\'s heart.', volkov: 'This is... very thoughtful. I will record it as a contribution to morale. Mine.', anya: 'For me?! I am going to tell everyone. EVERYONE.', pyotr: 'Ah. You listen when an old man talks. That is the best gift, and this is the second best.' },
+  liked: { marfa: 'Spasibo, golubchik.', vasily: 'Thanks. I will find a use for it. I find a use for everything.', volkov: 'Thank you, Chairman. Noted.', anya: 'Thank you, Chairman!', pyotr: 'Thank you. The river thanks you too.' },
+};
+
+// ---------------------------------------------------------------- Gosplan telegrams
+const T = s => s.toUpperCase();
+export function composeTelegram(g) {
+  const st = planState(g);
+  const left = daysLeft(g);
+  const q = g.kolkhoz.quota, d = g.kolkhoz.delivered;
+  const seed = g.dayIndex * 31 + g.time.day;
+  const ripe = ripeCount(g);
+  const lines = [];
+  const open = pick(['TO CHAIRMAN KOLKHOZ DAWN OF OCTOBER', 'TO CHAIRMAN KRASNOPOLYE', 'DISTRICT COMMITTEE TO CHAIRMAN DAWN OF OCTOBER'], seed);
+  lines.push(open);
+  const status = {
+    done: [`${g.time.season} PLAN FULFILLED ${d} OF ${q} POODS`, 'DISTRICT NOTES FULFILLMENT WITH SATISFACTION', 'YOUR KOLKHOZ IS NAMED IN THE DISTRICT BULLETIN'],
+    ahead: [`DELIVERIES ${d} OF ${q} POODS AHEAD OF SCHEDULE`, 'TEMPO COMMENDED', 'MAINTAIN TEMPO DO NOT RELAX'],
+    ontrack: [`DELIVERIES ${d} OF ${q} POODS`, 'TEMPO ADEQUATE', `${left} DAYS REMAIN`],
+    behind: [`DELIVERIES ONLY ${d} OF ${q} POODS`, 'TEMPO UNSATISFACTORY', 'INCREASE TEMPO IMMEDIATELY'],
+    critical: [`${left} DAYS REMAIN ${q - d} POODS OUTSTANDING`, 'FAILURE WILL BE EXAMINED', 'MOBILIZE ALL HANDS'],
+  }[st];
+  lines.push(status[0], pick(status.slice(1), seed));
+  const extra = [];
+  if (ripe >= 6) extra.push(`${ripe} PLOTS STAND RIPE UNHARVESTED`, 'GRAIN IN THE FIELD IS NOT GRAIN IN THE WAGON');
+  if (!g.tractor.repaired) extra.push('MTS REPORTS TRACTOR IDLE', 'REPAIR TRACTOR AT ONCE PARTS AVAILABLE AT SELPO');
+  else extra.push('MTS REPORTS TRACTOR OPERATIONAL GOOD');
+  if (g.weather === 'rain') extra.push('RAIN IS NO EXCUSE');
+  if (g.forecast === 'rain') extra.push('METEOROLOGICAL BUREAU FORECASTS RAIN TOMORROW');
+  if (g.time.season === 'winter') extra.push('PREPARE SEED STOCK FOR SPRING SOWING', 'WINTER RYE IS THE ONLY CROP FOR THIS SEASON');
+  if (g.time.season === 'autumn') extra.push('SOW WINTER RYE BEFORE FROST');
+  if (g.time.season === 'summer') extra.push('SUGAR BEET AND SUNFLOWER ARE PRIORITY INDUSTRIAL CROPS');
+  if (g.time.season === 'spring') extra.push('FLAX AND WHEAT ARE PRIORITY CROPS THIS SPRING');
+  if (!g.kolkhoz.resolutions.includes('literacy')) extra.push('LITERACY CIRCLES ARE ENCOURAGED');
+  if (!g.kolkhoz.resolutions.includes('electrification')) extra.push('ELECTRIFICATION PLUS SOVIET POWER EQUALS COMMUNISM');
+  if (g.kolkhoz.solidarity < 10) extra.push('REPORTS OF LOW MORALE IN KRASNOPOLYE WORK WITH THE PEOPLE');
+  if (growing(g) === 0 && g.time.season !== 'winter') extra.push('NO SOWING REPORTED EXPLAIN');
+  extra.push(pick(['THE PLAN IS LAW', 'FIVE YEAR PLAN IN FOUR YEARS', 'FOR THE COLLECTIVE', 'GLORY TO LABOUR', 'EVERY POOD COUNTS'], seed + 3));
+  lines.push(pick(extra, seed), pick(extra, seed + 1));
+  const uniq = [...new Set(lines)];
+  return T(uniq.join(' STOP ') + ' STOP');
+}

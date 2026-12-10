@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ITEMS, NPCS, NPC_TOPICS, RECIPES, RESOLUTIONS, SHOP_STOCK, CROPS, SEASON_LABEL } from '../game/data.js';
+import { ITEMS, NPCS, RECIPES, RESOLUTIONS, SHOP_STOCK, CROPS, SEASON_LABEL } from '../game/data.js';
 import { ZONES } from '../game/maps.js';
 import * as A from '../game/actions.js';
 import { drawCharacter } from '../engine/sprites.js';
-import { askVillager, fetchDispatch } from '../api.js';
+import { greeting, availableTopics, topicLine, lockedTopicCount, todaysBanter, answerBanter, GIFT_LINES, composeTelegram } from '../game/dialogue.js';
 import ItemIcon from './ItemIcon.jsx';
 
 function Frame({ title, sub, onClose, children, wide }) {
@@ -36,48 +36,56 @@ function Portrait({ npcId }) {
   return <canvas ref={ref} width={24} height={30} className="portrait" />;
 }
 
-// ---------------- dialogue (Claude-powered) ----------------
+// ---------------- dialogue ----------------
 function Dialogue({ ui, npcId, close }) {
   const { g } = ui;
   const n = NPCS[npcId];
-  const [lines, setLines] = useState([{ who: npcId, text: n.greeting }]);
-  const [q, setQ] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [source, setSource] = useState(null);
+  const [lines, setLines] = useState(() => [{ who: npcId, text: greeting(g, npcId) }]);
+  const [banter, setBanter] = useState(() => todaysBanter(g, npcId));
+  const [asked, setAsked] = useState([]);
   const endRef = useRef(null);
-  useEffect(() => { A.talk(g, npcId); ui.notify(true); }, []); // eslint-disable-line
-  useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [lines, busy]);
-  const say = (who, text) => setLines(ls => [...ls, { who, text }]);
-  const ask = async (question) => {
-    if (!question.trim() || busy) return;
-    say('you', question); setQ(''); setBusy(true);
-    const history = lines.slice(-8).map(l => ({ role: l.who === 'you' ? 'user' : 'assistant', text: l.text }));
-    const res = await askVillager(g, npcId, question, history);
-    setBusy(false); setSource(res.source);
-    say(npcId, res.text);
+  useEffect(() => {
+    A.talk(g, npcId);
+    if (banter) setLines(ls => [...ls, { who: npcId, text: banter.q }]);
+    ui.notify(true);
+  }, []); // eslint-disable-line
+  useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [lines]);
+  const say = (...ls) => setLines(prev => [...prev, ...ls]);
+  const askTopic = t => { setAsked(a => [...a, t.id]); say({ who: 'you', text: t.label }, { who: npcId, text: topicLine(g, npcId, t.id) }); };
+  const answer = (i) => {
+    const res = answerBanter(g, npcId, i);
+    say({ who: 'you', text: banter.a[i][0] }, { who: npcId, text: res.reply });
+    if (res.df > 0) ui.sfx('pet'); else if (res.df < 0) ui.sfx('deny');
+    setBanter(null); ui.notify(true);
   };
   const sel = A.selectedItem(g);
-  const giveLabel = sel && ITEMS[sel.id].kind !== 'tool' ? `Give ${ITEMS[sel.id].name}` : 'Give (select an item)';
+  const giveLabel = sel && ITEMS[sel.id].kind !== 'tool' ? `Give ${ITEMS[sel.id].name}` : 'Give (select an item first)';
   const fr = g.npcs[npcId].friendship;
+  const topics = availableTopics(g, npcId);
+  const locked = lockedTopicCount(g, npcId);
   return (
     <Frame title={n.name} sub={`${n.title} · Friendship ${'♥'.repeat(Math.floor(fr))}${'♡'.repeat(10 - Math.floor(fr))}`} onClose={close} wide>
       <div className="dialogue">
         <Portrait npcId={npcId} />
         <div className="dlg-log">
           {lines.map((l, i) => <p key={i} className={l.who === 'you' ? 'you' : 'npc'}><b>{l.who === 'you' ? 'Chairman' : n.short}:</b> {l.text}</p>)}
-          {busy && <p className="npc dim">{n.short} is thinking…</p>}
           <div ref={endRef} />
         </div>
       </div>
-      <div className="dlg-topics">
-        {NPC_TOPICS[npcId].map(([topic, answer]) => <button key={topic} onClick={() => { say('you', topic); say(npcId, answer); }}>{topic}</button>)}
-        <button onClick={() => { const r = A.gift(g, npcId, sel?.id); ui.feedback(r); if (r.ok) say(npcId, NPCS[npcId].likes.includes(sel?.id) ? 'Oh! You remembered. Thank you, truly.' : 'Spasibo, Chairman.'); }}>{giveLabel}</button>
-      </div>
-      <form className="dlg-ask" onSubmit={e => { e.preventDefault(); ask(q); }}>
-        <input value={q} onChange={e => setQ(e.target.value)} maxLength={300} placeholder={`Ask ${n.short} anything…`} autoFocus />
-        <button disabled={busy || !q.trim()}>Ask</button>
-      </form>
-      {source && <div className="tiny dim">{source === 'claude' ? 'Voiced by Claude' : 'Offline reply (no API key or server unreachable)'}</div>}
+      {banter ? (
+        <div className="dlg-topics banter">
+          {banter.a.map((a, i) => <button key={i} onClick={() => answer(i)}>{a[0]}</button>)}
+        </div>
+      ) : (
+        <div className="dlg-topics">
+          {topics.map(t => <button key={t.id} className={asked.includes(t.id) ? 'seen' : ''} onClick={() => askTopic(t)}>{t.label}</button>)}
+          <button onClick={() => {
+            const id = sel?.id; const r = A.gift(g, npcId, id); ui.feedback(r);
+            if (r.ok) say({ who: 'you', text: `(You give ${ITEMS[id].name}.)` }, { who: npcId, text: GIFT_LINES[NPCS[npcId].likes.includes(id) ? 'loved' : 'liked'][npcId] });
+          }}>{giveLabel}</button>
+        </div>
+      )}
+      {locked > 0 && <div className="tiny dim">{locked} more topic{locked > 1 ? 's' : ''} unlock as your friendship grows.</div>}
     </Frame>
   );
 }
@@ -177,25 +185,23 @@ function Deliver({ ui, close }) {
 // ---------------- gosplan telegraph (Claude-powered) ----------------
 function Gosplan({ ui, close }) {
   const { g } = ui;
-  const [busy, setBusy] = useState(false);
   useEffect(() => { g.telegrams.forEach(t => { t.read = true; }); ui.notify(true); }, []); // eslint-disable-line
   const canFetch = g.lastTelegramDay !== g.dayIndex;
-  const receive = async () => {
-    setBusy(true); ui.sfx('telegraph');
-    const res = await fetchDispatch(g);
-    g.telegrams.unshift({ id: `t${Date.now()}`, day: `${g.time.season} ${g.time.day}`, text: res.text, read: true, source: res.source });
+  const receive = () => {
+    ui.sfx('telegraph');
+    g.telegrams.unshift({ id: `t${Date.now()}`, day: `${g.time.season} ${g.time.day}`, text: composeTelegram(g), read: true });
     g.telegrams = g.telegrams.slice(0, 20);
     g.lastTelegramDay = g.dayIndex;
-    setBusy(false); ui.notify(true);
+    ui.notify(true);
   };
   const pct = Math.min(100, Math.round((g.kolkhoz.delivered / g.kolkhoz.quota) * 100));
   return (
     <Frame title="Gosplan Telegraph · Госплан" sub={`${SEASON_LABEL[g.time.season]} plan: ${g.kolkhoz.delivered}/${g.kolkhoz.quota} poods · ${14 - g.time.day} days left`} onClose={close} wide>
       <div className="quota-big"><span style={{ width: `${pct}%` }} /></div>
       <div className="row"><span className="grow tiny">Deliver harvested crops to the red State Wagon on the farm's rail siding.</span>
-        <button disabled={!canFetch || busy} onClick={receive}>{busy ? 'Receiving…' : canFetch ? 'Receive today\'s dispatch' : 'Next dispatch tomorrow'}</button></div>
+        <button disabled={!canFetch} onClick={receive}>{canFetch ? 'Receive today\'s dispatch' : 'Next dispatch tomorrow'}</button></div>
       <div className="telegrams">
-        {g.telegrams.map(t => <div key={t.id} className="telegram"><div className="tiny dim">{t.day}{t.source === 'claude' ? ' · via Claude' : t.source === 'offline' ? ' · local archive' : ''}</div><div className="mono">{t.text}</div></div>)}
+        {g.telegrams.map(t => <div key={t.id} className="telegram"><div className="tiny dim">{t.day}</div><div className="mono">{t.text}</div></div>)}
       </div>
     </Frame>
   );
@@ -288,7 +294,7 @@ function Handbook({ ui, close }) {
           <li>Deliver harvests to the red State Wagon. Fulfil the seasonal quota by day 14.</li>
           <li>Fill the barn troughs; collect milk and eggs the next morning.</li>
           <li>Sleep in the Isba bed before midnight or you will collapse.</li>
-          <li>Ask villagers anything: their replies are voiced by Claude when the server has an API key.</li>
+          <li>Talk to villagers daily. Answer their questions well and give gifts they like to unlock personal stories.</li>
         </ul></section>
         <button className="danger" onClick={() => { if (window.confirm('Erase your save and start over?')) ui.newGame(); }}>Start a new game</button>
       </div>

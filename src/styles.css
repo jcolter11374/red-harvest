@@ -107,6 +107,8 @@ button { font: inherit; cursor: pointer; }
 .dlg-log .you { color: var(--dim); }
 .dlg-log b { color: var(--brass); font-family: var(--display); font-weight: normal; font-size: 11px; }
 .dlg-topics { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
+.dlg-topics button.seen { opacity: 0.6; }
+.dlg-topics.banter button { background: #3a2a0a; border-color: var(--gold); }
 .dlg-ask { display: flex; gap: 6px; }
 .dlg-ask input { flex: 1; background: #0a0908; color: var(--paper); border: 1px solid var(--brass); padding: 5px 8px; font: inherit; font-size: 12px; }
 
