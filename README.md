@@ -31,7 +31,7 @@ npm run build        # static files in dist/
 
 ## The history in the game
 
-Krasnopolye and its people are invented; the events around them are real. Each morning the newspaper (N) can bring an item dated to the real calendar of collectivization on the Lower Volga, from the January 1930 decree on the tempo of collectivization through "Dizzy with Success", the church bell campaigns, the Stalingrad Tractor Plant, the autumn procurement brigades, the Industrial Party trial and the 1931 drought. Some items are decisions for the Chairman (the dekulakization list, households leaving the kolkhoz, the bell, the search brigade) whose outcomes come back in later letters, greetings and conversation topics. The handbook (H) has a History tab of short background notes and further reading that unlock as the news arrives.
+Krasnopolye and its people are invented; the events around them are real. Each morning the newspaper (N) can bring an item, printed first in the official voice of the time (Pravda, the district, the Selsoviet, with a real slogan of the period) and then as it looks from the village. dated to the real calendar of collectivization on the Lower Volga, from the January 1930 decree on the tempo of collectivization through "Dizzy with Success", the church bell campaigns, the Stalingrad Tractor Plant, the autumn procurement brigades, the Industrial Party trial and the 1931 drought. Some items are decisions for the Chairman (the dekulakization list, households leaving the kolkhoz, the bell, the search brigade) whose outcomes come back in later letters, greetings and conversation topics. The handbook (H) has a History tab of short background notes and further reading that unlock as the news arrives.
 
 ## How the code is laid out
 

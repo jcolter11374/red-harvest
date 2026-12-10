@@ -235,7 +235,12 @@ function Newspaper({ ui, close, focus }) {
           {e && (
             <article className="newsprint">
               <div className="masthead">{e.paper}<span>{e.date}</span></div>
-              <h3>{e.headline}</h3>
+              {e.official ? <>
+                <h3 className="official-head">{e.official.headline}</h3>
+                {e.official.slogan && <div className="slogan"><span lang="ru">{e.official.slogan[0]}</span><span>{e.official.slogan[1]}</span></div>}
+                <div className="official">{e.official.text.map((para, i) => <p key={i}>{para}</p>)}</div>
+                <div className="village-head">In Krasnopolye · {e.headline}</div>
+              </> : <h3>{e.headline}</h3>}
               {e.body.map((para, i) => <p key={i}>{para}</p>)}
               {e.choices && !decided && (
                 <div className="news-choices">

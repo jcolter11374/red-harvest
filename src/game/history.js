@@ -444,6 +444,7 @@ export function historyTelegramLines(g) {
   if (seen(g, 'prompartiya')) lines.push('BE VIGILANT AGAINST WRECKERS');
   if (seen(g, 'trudoden')) lines.push('KEEP ACCOUNTS IN TRUDODNI');
   if (seen(g, 'likbez')) lines.push('EVERY KOLKHOZNIK TO LEARN TO READ');
+  for (const id of g.history?.received || []) { const s = OFFICIAL[id]?.slogan; if (s) lines.push(s[1].replace(/[!,]/g, '')); }
   return lines;
 }
 
@@ -536,3 +537,233 @@ export const HISTORY_BANTER = {
     { q: 'The MTS wants paying in grain, not rubles. Fair?', a: [['The tractor earns its share.', 'Spoken like a mechanic. I will put it on the contract.', 1, 0], ['Grain should feed the village first.', 'It should. Write that to the district, not to me. I just turn the wrenches.', 0.5, 1]] },
   ],
 };
+
+// ------------------------------------------------------------------ the official voice
+// What the paper, the district or the Party actually said, in the language of the time.
+// Shown above the village's own view of each item. Quotation marks mark words that were
+// really published; the rest is written in the period's official style.
+export const OFFICIAL = {
+  tempo: {
+    headline: 'FOR THE WHOLESALE COLLECTIVIZATION OF THE GRAIN REGIONS!',
+    text: [
+      'The year 1929 has gone down in history as the Year of the Great Breakthrough. The middle peasant has turned towards the kolkhoz, not in single households but in whole villages, whole districts, whole okrugs!',
+      'Comrade Stalin has proclaimed the turn "from the policy of restricting the exploiting tendencies of the kulaks to the policy of eliminating the kulaks as a class". The Central Committee resolves that the Lower Volga, the Middle Volga and the North Caucasus shall complete collectivization in the main by the autumn of 1930, or by the spring of 1931 at the latest.',
+      'There is no place for hesitation. Every Party member, every Komsomol member, every class-conscious poor peasant to the front of collectivization!',
+    ],
+    slogan: ['Ликвидируем кулачество как класс!', 'We shall liquidate the kulaks as a class!'],
+  },
+  twentyfive: {
+    headline: 'THE BEST SONS OF THE WORKING CLASS GO TO THE VILLAGE',
+    text: [
+      'At the call of the Party, twenty-five thousand advanced workers of the socialist factories have left their benches for the collective-farm front. The proletariat extends a hand of help to its ally, the toiling peasant!',
+      'The worker brings to the village the discipline of the factory, the organization of the shock brigade and an iron will to build socialism. Under his leadership the backward, scattered small farm becomes a large mechanized enterprise.',
+      'Kulaks and their hangers-on spread lies and slander about the worker-organizers. The village poor and the middle peasants will answer them by joining the kolkhoz.',
+    ],
+    slogan: ['Рабочий класс — на помощь колхозам!', 'The working class to the aid of the kolkhozes!'],
+  },
+  kulak_list: {
+    headline: 'DISTRICT EXECUTIVE COMMITTEE · TOP PRIORITY · NOT FOR PUBLICATION',
+    text: [
+      'In fulfilment of the resolution of the Central Committee of 30 January 1930 on measures for the liquidation of kulak households in districts of wholesale collectivization, the Krasnopolye Selsoviet is to submit within 24 hours a list of kulak households, broken down by category.',
+      'The kulak is the sworn enemy of the kolkhoz. He hoards grain, slaughters cattle, spreads rumours and incites backward elements. Leniency towards the kulak is betrayal of the poor peasant.',
+      'Chairmen who fail to show Bolshevik firmness will answer for it personally.',
+    ],
+    slogan: ['Кулака — вон из колхоза!', 'Throw the kulak out of the kolkhoz!'],
+  },
+  slaughter: {
+    headline: 'THE KULAK TAKES THE KNIFE TO THE KOLKHOZ HERD',
+    text: [
+      'Kulak agitators whisper to the middle peasant: "Slaughter your cow, it will be taken anyway." The class enemy wants to meet the kolkhoz with empty barns and to undermine the spring sowing.',
+      'The predatory slaughter of livestock is a crime against the State. Those who incite it are to be dealt with by the full force of Soviet law. The middle peasant must not take the kulak\'s bait!',
+      'The kolkhoz herd is the common wealth of the working peasantry. Guard it as the apple of your eye!',
+    ],
+    slogan: ['Защитим колхозное стадо от кулацкого ножа!', 'Defend the kolkhoz herd from the kulak\'s knife!'],
+  },
+  dizzy: {
+    headline: 'DIZZY WITH SUCCESS · On Questions of the Collective-Farm Movement · J. Stalin',
+    text: [
+      'The Soviet government\'s successes in the collective-farm movement are now being spoken of by everyone. Already, by 20 February, fifty percent of the peasant farms throughout the USSR had been collectivized. That is a fact.',
+      'But successes have their seamy side. People not infrequently become intoxicated by them; they become dizzy with success, lose all sense of proportion. In some districts the voluntary principle has been replaced by compulsion, by threats and by administrative pressure.',
+      'Collective farms "must not be set up by force. That would be foolish and reactionary." The artel is the main link of the collective-farm movement. Whom do these distortions benefit? Only our enemies!',
+    ],
+    slogan: ['Колхозы создаются только на добровольной основе!', 'Kolkhozes are built on a voluntary basis only!'],
+  },
+  leaving: {
+    headline: 'SELSOVIET RESOLUTION · On Applications to Withdraw',
+    text: [
+      'Withdrawal from the artel is permitted in accordance with the Model Charter. Departing households shall receive land outside the kolkhoz\'s consolidated fields, so as not to break up the collective tract.',
+      'The Selsoviet notes that applications to withdraw have been inspired by kulak agitation. Members are reminded that only the kolkhoz will receive tractors, credit and the best land.',
+    ],
+    slogan: ['Колхоз — путь к новой жизни!', 'The kolkhoz is the road to a new life!'],
+  },
+  bell: {
+    headline: 'DISTRICT EXECUTIVE COMMITTEE · ORDER',
+    text: [
+      'At the demand of the working masses, and in view of the acute need of industry for non-ferrous metal, the bell of the Church of the Intercession in the village of Krasnopolye is to be removed and delivered to the district metal-collection point.',
+      'Bells serve only to keep the toilers in darkness. Their bronze will serve the building of socialism. Let us turn the ringing of bells into the roar of tractors!',
+    ],
+    slogan: ['Религия — опиум народа', 'Religion is the opium of the people'],
+  },
+  babi_bunt: {
+    headline: 'KULAKS HIDE BEHIND WOMEN\'S SKIRTS',
+    text: [
+      'In several villages kulaks and priests have provoked backward and politically illiterate women into "disturbances" against the collection of the seed fund. The kulak has not dared to come out openly. He sends the women ahead of him.',
+      'The task of the Party and the Komsomol is patient explanatory work among the women of the village. The kolkhoz frees the peasant woman from the drudgery of the individual household. The ringleaders, however, will be found.',
+    ],
+    slogan: ['Колхозница — активный строитель социализма!', 'The kolkhoz woman is an active builder of socialism!'],
+  },
+  stz: {
+    headline: 'THE FIRST TRACTOR OF THE STALINGRAD GIANT!',
+    text: [
+      'On 17 June, to the thunder of an orchestra and the cheers of thousands of builders, the first tractor came off the conveyor of the Stalingrad Tractor Plant, built on the empty steppe in record time.',
+      'Comrade Stalin has greeted the workers, engineers and leaders of the plant. Tens of thousands of tractors a year for the fields of the Soviet country is a blow to capitalism and a mighty lever for the transformation of agriculture.',
+      'Yesterday the wooden plough. Today the tractor. Tomorrow, communism!',
+    ],
+    slogan: ['Даёшь трактор!', 'Give us the tractor!'],
+  },
+  congress: {
+    headline: 'THE CONGRESS OF THE FULL-SCALE OFFENSIVE OF SOCIALISM',
+    text: [
+      'The XVI Congress of the VKP(b) has approved the general line of the Party. The opportunists of the right deviation, who wished to slow the tempo and conciliate the kulak, have been routed.',
+      'The Congress has resolved to unfold the "full-scale offensive of socialism along the whole front". The Five-Year Plan in four years! In the key branches, in three!',
+    ],
+    slogan: ['Пятилетку — в четыре года!', 'The Five-Year Plan in four years!'],
+  },
+  chayanov: {
+    headline: 'COUNTER-REVOLUTIONARY ORGANIZATION OF KULAK PROFESSORS UNMASKED',
+    text: [
+      'The organs of the OGPU have uncovered a counter-revolutionary "Labouring Peasant Party", led by the bourgeois professors Kondratiev and Chayanov. Hiding behind learned words about the "peasant family farm", these gentlemen defended the kulak and plotted the restoration of capitalism in the countryside.',
+      'The working class demands that the wreckers in the scientific institutions be rooted out without mercy!',
+    ],
+    slogan: ['Выше классовую бдительность!', 'Raise class vigilance higher!'],
+  },
+  likbez: {
+    headline: 'FOR UNIVERSAL LITERACY!',
+    text: [
+      'The Soviet government has introduced universal compulsory primary education. Not one child outside the school! Not one illiterate in the kolkhoz!',
+      'The illiterate person stands outside politics. He cannot read the decree, the newspaper, the instruction of the agronomist. Every literate kolkhoznik must teach one who cannot read. Let every village have its reading hut!',
+    ],
+    slogan: ['Долой неграмотность!', 'Down with illiteracy!'],
+  },
+  good_harvest: {
+    headline: 'A RECORD HARVEST, THE FRUIT OF COLLECTIVIZATION',
+    text: [
+      'The kolkhozes and state farms have gathered a harvest unseen in the history of our country. This is the answer of the socialist countryside to the doubters and whiners who prophesied the collapse of agriculture.',
+      'Now it falls to every kolkhoz to take the grain to the State in full and on time. The harvest of 1930 will feed the cities and the builders of the Five-Year Plan!',
+    ],
+    slogan: ['Хлеб — государству!', 'Grain to the State!'],
+  },
+  procurement: {
+    headline: 'THE BOLSHEVIK GRAIN PROCUREMENT CAMPAIGN',
+    text: [
+      'Grain procurement is the first commandment of the kolkhoz. Every pood delivered is a blow against the kulak and a brick in the building of socialist industry.',
+      'Forward-looking kolkhozes answer the plan with a counter-plan! Red wagon trains, decorated with banners and portraits, carry the first grain to the procurement points. Shame on the laggards! The kulak hides grain in pits: find it!',
+    ],
+    slogan: ['Красный обоз — государству!', 'Red wagon trains for the State!'],
+  },
+  search: {
+    headline: 'PROCUREMENT BRIGADE MANDATE',
+    text: [
+      'The bearer is a member of the district procurement brigade, authorized to inspect premises, barns and grounds for concealed grain and to remove any surplus above the established norm.',
+      'Assistance to the brigade is the duty of every Selsoviet and kolkhoz official. Concealment of grain is sabotage of the procurement plan.',
+    ],
+    slogan: ['Ни одного пуда хлеба кулаку!', 'Not one pood of grain for the kulak!'],
+  },
+  second_wave: {
+    headline: 'THE NEW UPSURGE OF THE KOLKHOZ MOVEMENT',
+    text: [
+      'Having seen with their own eyes the harvest of the kolkhoz, the toiling individual peasants are streaming back into the collective farms. The kulak\'s rumours have been exposed by life itself.',
+      'The individual farmer must understand: there is no road for him but the kolkhoz road. The one who stands aside stands with the kulak.',
+    ],
+    slogan: ['Все в колхоз!', 'Everyone into the kolkhoz!'],
+  },
+  prompartiya: {
+    headline: 'DEATH TO THE WRECKERS!',
+    text: [
+      'Before the Supreme Court of the USSR stand the leaders of the counter-revolutionary "Industrial Party": Ramzin and his accomplices, who on the orders of French imperialists and Russian émigré capitalists organized wrecking in industry and prepared an armed intervention against the land of the Soviets.',
+      'The accused have confessed. Hundreds of thousands of workers march through the streets of Moscow demanding the supreme penalty. The working class will crush every wrecker!',
+    ],
+    slogan: ['Смерть вредителям!', 'Death to the wreckers!'],
+  },
+  trudoden: {
+    headline: 'PAY BY THE WORK, NOT BY THE MOUTH',
+    text: [
+      'The leveller distributes the harvest "by eaters", by the number of mouths in the household, and so rewards the idler at the expense of the honest worker. Such distribution is kulak and opportunist in nature.',
+      'The kolkhoz pays by the trudoden. He who works more receives more. He who shirks receives nothing.',
+    ],
+    slogan: ['Кто не работает, тот не ест', 'He who does not work, neither shall he eat'],
+  },
+  mts_contract: {
+    headline: 'THE MTS IS THE STRONGHOLD OF SOCIALISM IN THE VILLAGE',
+    text: [
+      'The Machine-Tractor Station brings to the countryside the tractor, the combine and the proletarian organization of labour. It is the lever by which the working class leads the peasantry.',
+      'Every kolkhoz must sign its contract with the MTS and pay in full and on time for the work of the machines.',
+    ],
+    slogan: ['Техника в период реконструкции решает всё!', 'In the period of reconstruction, technology decides everything!'],
+  },
+  deportations: {
+    headline: 'THE KULAK IS BEING SWEPT FROM THE SOVIET LAND',
+    text: [
+      'The policy of liquidating the kulaks as a class is being carried out successfully. The kulak, who sucked the blood of the toiling peasantry for decades, is losing his land and his means of exploitation.',
+      'In the remote regions of the country the former kulak will have the chance to atone for his crimes by honest labour and to become a useful member of society.',
+    ],
+    slogan: ['Ликвидируем кулачество как класс!', 'We shall liquidate the kulaks as a class!'],
+  },
+  year_two: {
+    headline: '1931: THE DECISIVE YEAR OF THE FIVE-YEAR PLAN',
+    text: [
+      'Comrade Stalin to the industrial managers: "We are fifty or a hundred years behind the advanced countries. We must make good this distance in ten years. Either we do it, or they crush us."',
+      'There are no fortresses Bolsheviks cannot storm! To the spring sowing, organized and on time!',
+    ],
+    slogan: ['Нет таких крепостей, которых большевики не могли бы взять!', 'There are no fortresses the Bolsheviks cannot take!'],
+  },
+  six_conditions: {
+    headline: 'NEW CONDITIONS, NEW TASKS',
+    text: [
+      'Comrade Stalin has exposed the harm of uravnilovka, petty-bourgeois wage levelling. The skilled worker and the unskilled, the shock worker and the shirker cannot be paid alike!',
+      'In the kolkhoz, the trudoden is the measure of labour. Every hour is to be counted, every task rated. Let the best workers of the kolkhoz live best!',
+    ],
+    slogan: ['Долой уравниловку!', 'Down with levelling!'],
+  },
+  drought: {
+    headline: 'THE STRUGGLE FOR THE HARVEST IN THE DROUGHT DISTRICTS',
+    text: [
+      'In some districts of the Volga the hot winds have damaged the crops. The kolkhozes have answered the elements with Bolshevik organization: early reaping, careful threshing, a struggle for every ear.',
+      'The kulak and his agents will use the drought to spread panic and to sabotage procurement. The plan stands. The kolkhoz that delivers first is the kolkhoz that loves its country.',
+    ],
+    slogan: ['Боремся за каждый колос!', 'We fight for every ear of grain!'],
+  },
+  seed_taken: {
+    headline: 'FINISH THE PROCUREMENT PLAN!',
+    text: [
+      'Several districts of the Lower Volga are lagging shamefully behind in grain procurement. Behind every lag stands the hand of the kulak and the softness of local leaders.',
+      'Hidden grain must be found. Kolkhozes that have not fulfilled the plan will deliver from all available stocks. There will be no "rotten liberalism" towards those who wreck the procurement.',
+    ],
+    slogan: ['Хлеб — государству!', 'Grain to the State!'],
+  },
+  returners: {
+    headline: 'SELSOVIET RESOLUTION · On Readmission to the Artel',
+    text: ['Former members who withdrew under kulak influence and have now recognized their error may be readmitted by decision of the general meeting, on condition of the return of their draught animals and seed to the common fund.'],
+    slogan: ['Колхоз — путь к новой жизни!', 'The kolkhoz is the road to a new life!'],
+  },
+  zhukov_again: {
+    headline: 'DISTRICT EXECUTIVE COMMITTEE · SUPPLEMENTARY LIST',
+    text: ['Review of the previous list has revealed instances of rotten liberalism towards kulak and sub-kulak elements. The households indicated are to be re-examined and the results reported within three days. Officials who shield the kulak will be held answerable.'],
+    slogan: ['Выше классовую бдительность!', 'Raise class vigilance higher!'],
+  },
+};
+for (const [id, o] of Object.entries(OFFICIAL)) if (byId[id]) byId[id].official = o;
+
+// Real slogans of 1929-31, for posters, telegrams and the speeches of the keen.
+export const SLOGANS = [
+  ['Пятилетку — в четыре года!', 'The Five-Year Plan in four years!'],
+  ['Все в колхоз!', 'Everyone into the kolkhoz!'],
+  ['Хлеб — государству!', 'Grain to the State!'],
+  ['Ликвидируем кулачество как класс!', 'We shall liquidate the kulaks as a class!'],
+  ['Даёшь трактор!', 'Give us the tractor!'],
+  ['Долой неграмотность!', 'Down with illiteracy!'],
+  ['Кто не работает, тот не ест', 'He who does not work, neither shall he eat'],
+  ['Смерть вредителям!', 'Death to the wreckers!'],
+  ['Религия — опиум народа', 'Religion is the opium of the people'],
+  ['Год великого перелома', 'The Year of the Great Breakthrough'],
+];
