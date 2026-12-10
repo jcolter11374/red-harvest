@@ -1,6 +1,7 @@
 // Hand-written dialogue for the five villagers and the Gosplan telegraph.
 // Lines react to season, weather, time of day, quota progress, friendship and farm events.
 import { CROPS } from './data.js';
+import { HISTORY_TOPICS, HISTORY_BANTER, historyGreeting, historyTelegramLines } from './history.js';
 
 const pick = (arr, seed) => arr[Math.abs(Math.floor(seed)) % arr.length];
 const hour = g => Math.floor(g.time.minute / 60);
@@ -96,6 +97,8 @@ const GREETING_POOLS = {
 export function greeting(g, npcId) {
   const n = g.npcs[npcId];
   const seed = g.dayIndex * 7 + npcId.length * 13 + hour(g);
+  const news = historyGreeting(g, npcId);
+  if (news) return news;
   for (const [cond, text] of GREETINGS[npcId]) {
     if (cond(g, n)) return Array.isArray(text) ? pick(text, seed) : text;
   }
@@ -144,9 +147,13 @@ export const TOPICS = {
   ],
 };
 
+for (const [id, list] of Object.entries(HISTORY_TOPICS)) TOPICS[id].push(...list);
+
+// `needs`: a newspaper item that must have reached the village before the topic exists at all
+const topicExists = (g, t) => !t.needs || g.history?.received?.includes(t.needs);
 export function availableTopics(g, npcId) {
   const f = g.npcs[npcId].friendship;
-  return TOPICS[npcId].filter(t => !t.minF || f >= t.minF);
+  return TOPICS[npcId].filter(t => topicExists(g, t) && (!t.minF || f >= t.minF));
 }
 export function topicLine(g, npcId, topicId) {
   const t = TOPICS[npcId].find(x => x.id === topicId);
@@ -155,7 +162,7 @@ export function topicLine(g, npcId, topicId) {
   if (Array.isArray(t.say)) return t.say[Math.min(t.say.length - 1, tier(g.npcs[npcId].friendship))];
   return t.say;
 }
-export const lockedTopicCount = (g, npcId) => TOPICS[npcId].length - availableTopics(g, npcId).length;
+export const lockedTopicCount = (g, npcId) => TOPICS[npcId].filter(t => topicExists(g, t)).length - availableTopics(g, npcId).length;
 
 // ---------------------------------------------------------------- daily banter
 // One question per villager per day. Each answer: [label, reply, friendship delta, solidarity delta]
@@ -186,6 +193,8 @@ export const BANTER = {
     { q: 'Sit with me a moment. No talking. Can you do that?', a: [['(Sit in silence.)', '...Thank you. That was the best conversation I have had all week.', 1.5, 0], ['I have too much to do.', 'Of course. Go. The river will wait. She is good at it.', -0.5, 0]] },
   ],
 };
+
+for (const [id, list] of Object.entries(HISTORY_BANTER)) BANTER[id].push(...list);
 
 export function todaysBanter(g, npcId) {
   const n = g.npcs[npcId];
@@ -243,6 +252,7 @@ export function composeTelegram(g) {
   if (!g.kolkhoz.resolutions.includes('electrification')) extra.push('ELECTRIFICATION PLUS SOVIET POWER EQUALS COMMUNISM');
   if (g.kolkhoz.solidarity < 10) extra.push('REPORTS OF LOW MORALE IN KRASNOPOLYE WORK WITH THE PEOPLE');
   if (growing(g) === 0 && g.time.season !== 'winter') extra.push('NO SOWING REPORTED EXPLAIN');
+  extra.push(...historyTelegramLines(g));
   extra.push(pick(['THE PLAN IS LAW', 'FIVE YEAR PLAN IN FOUR YEARS', 'FOR THE COLLECTIVE', 'GLORY TO LABOUR', 'EVERY POOD COUNTS'], seed + 3));
   lines.push(pick(extra, seed), pick(extra, seed + 1));
   const uniq = [...new Set(lines)];

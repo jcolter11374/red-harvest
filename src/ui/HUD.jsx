@@ -2,6 +2,7 @@ import React from 'react';
 import { ITEMS, SEASON_LABEL, DAYS_PER_SEASON } from '../game/data.js';
 import { ZONE_NAMES } from '../game/maps.js';
 import ItemIcon from './ItemIcon.jsx';
+import { unreadHistory, openDecisions } from '../game/history.js';
 
 const WEATHER = { clear: '☀ Clear', rain: '☂ Rain', overcast: '☁ Overcast', snow: '❄ Snow' };
 const pad = n => String(n).padStart(2, '0');
@@ -90,6 +91,7 @@ export default function HUD({ ui }) {
         <div className="quickbar">
           <button onClick={() => ui.setModal({ name: 'backpack', data: {} })}>[I] Backpack</button>
           <button onClick={() => ui.setModal({ name: 'gosplan', data: {} })}>[G] Gosplan</button>
+          <button className="news-btn" onClick={() => ui.setModal({ name: 'newspaper', data: {} })}>[N] Newspaper{(unreadHistory(g) + openDecisions(g)) > 0 && <span className="badge">{openDecisions(g) ? '!' : unreadHistory(g)}</span>}</button>
           <button onClick={() => ui.setModal({ name: 'map', data: {} })}>[M] Map</button>
           <button onClick={() => ui.setModal({ name: 'handbook', data: {} })}>[H] Handbook</button>
         </div>

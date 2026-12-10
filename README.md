@@ -25,9 +25,13 @@ npm run build        # static files in dist/
 | E / Space | Act on the tile you face, talk to the nearest villager, enter doorways |
 | F | Eat the selected food |
 | 1-0 / mouse wheel | Choose belt slot |
-| I / G / M / H | Backpack, Gosplan telegraph, map, handbook |
+| I / G / N / M / H | Backpack, Gosplan telegraph, newspaper, map, handbook |
 | V | Cycle visual filter (Crisp, 1930s Film, CRT) |
 | Esc | Close any window (works while typing) |
+
+## The history in the game
+
+Krasnopolye and its people are invented; the events around them are real. Each morning the newspaper (N) can bring an item, printed first in the official voice of the time (Pravda, the district, the Selsoviet, with a real slogan of the period) and then as it looks from the village. Items are dated to the real calendar of collectivization on the Lower Volga, from the January 1930 decree on the tempo of collectivization through "Dizzy with Success", the church bell campaigns, the Stalingrad Tractor Plant, the autumn procurement brigades, the Industrial Party trial and the 1931 drought. Some items are decisions for the Chairman (the dekulakization list, households leaving the kolkhoz, the bell, the search brigade) whose outcomes come back in later letters, greetings and conversation topics. The handbook (H) has a History tab of short background notes and further reading that unlock as the news arrives.
 
 ## How the code is laid out
 
@@ -39,6 +43,7 @@ src/engine/sim.js      Movement, corner-sliding collision, portals with cooldown
 src/engine/render.js   Clear -> ground cache -> soil -> Y-sorted entities -> world UI -> lighting -> weather
 src/engine/sprites.js  Procedural pixel art (no image assets)
 src/game/dialogue.js   Villager greetings, topics, daily banter choices, gift reactions, telegram generator
+src/game/history.js    Dated 1930-31 newspaper items and decisions, handbook history notes, history-aware dialogue
 src/game/*.js          Data, maps (9 zones), rules (pure transitions), save/load with hydration
 src/ui/*.jsx           Constructivist HUD plaques and modal windows
 ```
