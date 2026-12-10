@@ -1,0 +1,167 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { VIEW_W, VIEW_H } from './engine/constants.js';
+import { createInput } from './engine/input.js';
+import { clientToCanvas } from './engine/pointer.js';
+import { createSim, step, setPointer, interact, floatText, snapCamera } from './engine/sim.js';
+import { createRenderer, render } from './engine/render.js';
+import { sfx, setMuted } from './engine/audio.js';
+import { newGame, loadGame, saveGame, clearSave } from './game/state.js';
+import { endDay } from './game/actions.js';
+import { HOTBAR_SIZE } from './game/data.js';
+import HUD from './ui/HUD.jsx';
+import Modals from './ui/Modals.jsx';
+
+const FILTERS = ['crisp', 'film', 'crt'];
+const MODAL_KEYS = { KeyI: 'backpack', KeyG: 'gosplan', KeyH: 'handbook', KeyM: 'map' };
+
+export default function App() {
+  const canvasRef = useRef(null);
+  const gameRef = useRef(null);
+  if (!gameRef.current) gameRef.current = loadGame() || newGame();
+  const simRef = useRef(null);
+  const inputRef = useRef(null);
+  const modalRef = useRef(null);
+  const [modal, setModalState] = useState(null);
+  const [, setTick] = useState(0);
+  const [toasts, setToasts] = useState([]);
+  const [muted, setMute] = useState(false);
+  const lastSync = useRef(0);
+
+  // HUD sync: discrete changes force an immediate render; movement/time are throttled
+  const notify = useCallback((force) => {
+    const now = performance.now();
+    if (force || now - lastSync.current > 200) { lastSync.current = now; setTick(t => t + 1); }
+  }, []);
+
+  const setModal = useCallback((m) => {
+    modalRef.current = m;
+    if (simRef.current) { simRef.current.paused = !!m; simRef.current.pointer.down = false; }
+    inputRef.current?.clear();
+    setModalState(m);
+  }, []);
+
+  const toast = useCallback((text) => {
+    const id = Math.random();
+    setToasts(ts => [...ts.slice(-3), { id, text }]);
+    setTimeout(() => setToasts(ts => ts.filter(t => t.id !== id)), 3200);
+  }, []);
+
+  const sleep = useCallback((passedOut = false) => {
+    const g = gameRef.current;
+    const summary = endDay(g, { passedOut });
+    saveGame(g);
+    sfx('sleep');
+    if (simRef.current) { snapCamera(simRef.current, g); simRef.current.fade = 1; }
+    setModal({ name: 'summary', data: summary });
+    notify(true);
+  }, [notify, setModal]);
+
+  const hooksRef = useRef(null);
+  hooksRef.current = {
+    notify,
+    toast,
+    openModal: (name, data = {}) => setModal({ name, data }),
+    passOut: () => { toast('You collapse from exhaustion...'); sleep(true); },
+    handleKey: (code) => {
+      const g = gameRef.current;
+      if (code === 'Escape') { if (modalRef.current) setModal(null); else setModal({ name: 'handbook', data: {} }); return true; }
+      if (modalRef.current) return modalRef.current.name !== 'summary' ? false : (code === 'Enter' || code === 'Space') ? (setModal(null), true) : false;
+      if (code.startsWith('Digit')) {
+        const n = Number(code.slice(5));
+        g.player.selected = n === 0 ? 9 : n - 1; notify(true); return true;
+      }
+      if (MODAL_KEYS[code]) { setModal({ name: MODAL_KEYS[code], data: {} }); return true; }
+      if (code === 'KeyV') { g.visualFilter = FILTERS[(FILTERS.indexOf(g.visualFilter) + 1) % FILTERS.length]; notify(true); return true; }
+      if (code === 'KeyR') { g.sprintToggle = !g.sprintToggle; notify(true); return true; }
+      return false;
+    },
+  };
+
+  // game loop
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const g = gameRef.current;
+    const input = createInput();
+    inputRef.current = input;
+    const sim = createSim(g);
+    simRef.current = sim;
+    const r = createRenderer(canvas);
+    const hooks = {
+      notify: (f) => hooksRef.current.notify(f),
+      toast: (m) => hooksRef.current.toast(m),
+      openModal: (n, d) => hooksRef.current.openModal(n, d),
+      passOut: () => hooksRef.current.passOut(),
+      handleKey: (c) => hooksRef.current.handleKey(c),
+    };
+    sim.hooks = hooks;
+    window.__redHarvest = { game: g, sim }; // handy for debugging in the console
+    let last = performance.now(), raf;
+    const frame = (now) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      step(sim, g, dt, input, hooks);
+      render(r, sim, g);
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    const autosave = setInterval(() => { if (!modalRef.current) saveGame(g); }, 30000);
+    const onUnload = () => saveGame(g);
+    window.addEventListener('beforeunload', onUnload);
+    return () => { cancelAnimationFrame(raf); input.dispose(); clearInterval(autosave); window.removeEventListener('beforeunload', onUnload); };
+  }, []);
+
+  // pointer handling with exact letterbox projection
+  const onPointerMove = (e) => {
+    const sim = simRef.current; if (!sim) return;
+    const p = clientToCanvas(canvasRef.current, e.clientX, e.clientY);
+    setPointer(sim, p.x, p.y, p.inside);
+  };
+  const onPointerDown = (e) => {
+    const sim = simRef.current; if (!sim || sim.paused || e.button !== 0) return;
+    onPointerMove(e);
+    if (!sim.hover) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    sim.pointer.down = true;
+    sim.pointer.lastTile = `${sim.hover.tx},${sim.hover.ty}`;
+    interact(sim, gameRef.current, sim.hover.tx, sim.hover.ty, hooksRef.current);
+  };
+  const onPointerUp = () => { if (simRef.current) { simRef.current.pointer.down = false; simRef.current.pointer.lastTile = null; } };
+  const onPointerLeave = () => { const s = simRef.current; if (s) { s.hover = null; s.pointer.inside = false; s.pointer.down = false; } };
+  const onWheel = (e) => {
+    const g = gameRef.current; if (modalRef.current) return;
+    g.player.selected = (g.player.selected + (e.deltaY > 0 ? 1 : -1) + HOTBAR_SIZE) % HOTBAR_SIZE;
+    notify(true);
+  };
+
+  const g = gameRef.current;
+  const ui = {
+    g, sim: simRef.current, notify, toast, setModal, sleep, sfx,
+    feedback: (res) => { if (res?.sfx) sfx(res.sfx); if (res?.msg) toast(res.msg); else if (res?.float) toast(res.float); notify(true); },
+    newGame: () => { clearSave(); window.location.reload(); },
+    muted, toggleMute: () => { setMuted(!muted); setMute(!muted); },
+    float: (text) => { const s = simRef.current; if (s) floatText(s, g.player.x, g.player.y - 1.6, text); },
+  };
+
+  return (
+    <div className={`app filter-${g.visualFilter}`}>
+      <div className="stage" onWheel={onWheel}>
+        <canvas
+          ref={canvasRef}
+          width={VIEW_W}
+          height={VIEW_H}
+          className="game-canvas"
+          onPointerMove={onPointerMove}
+          onPointerDown={onPointerDown}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          onPointerLeave={onPointerLeave}
+          onContextMenu={e => e.preventDefault()}
+        />
+        <div className="fx-overlay" />
+      </div>
+      <HUD ui={ui} />
+      <div className="toasts">{toasts.map(t => <div key={t.id} className="toast">{t.text}</div>)}</div>
+      {modal && <Modals modal={modal} ui={ui} />}
+    </div>
+  );
+}
