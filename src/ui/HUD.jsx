@@ -1,5 +1,5 @@
 import React from 'react';
-import { ITEMS, SEASON_LABEL, DAYS_PER_SEASON } from '../game/data.js';
+import { ITEMS, SEASON_LABEL, DAYS_PER_SEASON, RATION_PER_DAY, MAX_STRIKES } from '../game/data.js';
 import { ZONE_NAMES } from '../game/maps.js';
 import ItemIcon from './ItemIcon.jsx';
 
@@ -19,6 +19,8 @@ export default function HUD({ ui }) {
   const energyPct = Math.round((p.energy / p.maxEnergy) * 100);
   const energyState = energyPct <= 15 ? 'critical' : energyPct <= 35 ? 'low' : 'ok';
   const unread = g.telegrams.filter(t => !t.read).length;
+  const kz = g.kolkhoz;
+  const foodDays = Math.floor(kz.granary / RATION_PER_DAY);
   const quotaPct = Math.min(100, Math.round((g.kolkhoz.delivered / g.kolkhoz.quota) * 100));
 
   return (
@@ -55,8 +57,14 @@ export default function HUD({ ui }) {
           <div className="mano-bar"><div className="mano-fill" style={{ width: `${energyPct}%` }} />{[25, 50, 75].map(t => <i key={t} style={{ left: `${t}%` }} />)}</div>
           {energyState !== 'ok' && <div className="mano-warn">{energyState === 'critical' ? 'Exhausted: eat (F) or sleep' : 'Energy low'}</div>}
         </div>
+        <div className={`econ-row small ${kz.hungerDays ? 'hungry' : foodDays <= 3 ? 'warn' : ''}`} title={`The village eats ${RATION_PER_DAY} rations a night. Store food crops at the barn granary.`}>
+          <span>Granary</span><span className="mono">{kz.hungerDays ? `HUNGRY · day ${kz.hungerDays}` : `${kz.granary} · ${foodDays}d food`}</span>
+        </div>
+        <div className="econ-row small" title="Failed plans on record. The third gets you removed.">
+          <span>Failed plans</span><span className={`mono ${kz.strikes ? 'warn' : 'dim'}`}>{'■'.repeat(kz.strikes)}{'□'.repeat(MAX_STRIKES - kz.strikes)}</span>
+        </div>
         <div className="econ-row small"><span>Watering can</span><span className="mono">{p.canWater}/{p.canMax}</span></div>
-        {p.onTractor && <div className="econ-row small"><span>Tractor fuel</span><span className="mono">{Math.round(g.tractor.fuel)}%</span></div>}
+        {p.onTractor && <div className="econ-row small"><span>Tractor fuel</span><span className="mono">{Math.round(g.tractor.fuel)}% · wear {100 - g.tractor.condition}%</span></div>}
         <button className="quota-btn" onClick={() => ui.setModal({ name: 'gosplan', data: {} })}>
           <span>Gosplan quota</span>
           <span className="mono">{g.kolkhoz.delivered}/{g.kolkhoz.quota} poods</span>

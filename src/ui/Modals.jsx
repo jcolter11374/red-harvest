@@ -1,17 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ITEMS, NPCS, RECIPES, RESOLUTIONS, SHOP_STOCK, CROPS, SEASON_LABEL } from '../game/data.js';
+import { ITEMS, NPCS, RECIPES, RESOLUTIONS, SHOP_STOCK, CROPS, SEASON_LABEL, RATION_PER_DAY, BRIGADE_COST, MAX_STRIKES, PROCUREMENT_PER_POOD, HUNGER_EXODUS_DAYS } from '../game/data.js';
 import { ZONES } from '../game/maps.js';
 import * as A from '../game/actions.js';
 import { drawCharacter } from '../engine/sprites.js';
 import { greeting, availableTopics, topicLine, lockedTopicCount, todaysBanter, answerBanter, GIFT_LINES, composeTelegram } from '../game/dialogue.js';
 import ItemIcon from './ItemIcon.jsx';
 
-function Frame({ title, sub, onClose, children, wide }) {
+function Frame({ title, sub, onClose, children, wide, noClose }) {
   return (
     <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div className={`modal plaque ${wide ? 'wide' : ''}`} role="dialog" aria-label={title}>
         <i className="rivet tl" /><i className="rivet tr" /><i className="rivet bl" /><i className="rivet br" />
-        <header><div><h2>{title}</h2>{sub && <div className="sub">{sub}</div>}</div><button className="close" onClick={onClose} aria-label="Close">✕</button></header>
+        <header><div><h2>{title}</h2>{sub && <div className="sub">{sub}</div>}</div>{!noClose && <button className="close" onClick={onClose} aria-label="Close">✕</button>}</header>
         <div className="modal-body">{children}</div>
       </div>
     </div>
@@ -172,12 +172,37 @@ function Deliver({ ui, close }) {
   const { g } = ui;
   const crops = allItems(g).filter(([id]) => ITEMS[id].kind === 'crop');
   return (
-    <Frame title="State Delivery Wagon · Госпоставки" sub={`Quota ${g.kolkhoz.delivered}/${g.kolkhoz.quota} poods · Day ${g.time.day}/14`} onClose={close}>
+    <Frame title="State Delivery Wagon · Госпоставки" sub={`Quota ${g.kolkhoz.delivered}/${g.kolkhoz.quota} poods · Day ${g.time.day}/14 · the State pays ${PROCUREMENT_PER_POOD} ₽ a pood`} onClose={close}>
       {crops.length ? <div className="grid-list">{crops.map(([id, qty]) => (
-        <div key={id} className="row"><ItemIcon id={id} /><span className="grow">{ITEMS[id].name} <span className="dim">×{qty}</span></span>
+        <div key={id} className="row"><ItemIcon id={id} /><span className="grow">{ITEMS[id].name} <span className="dim">×{qty} · {CROPS[id].poods} pood{CROPS[id].poods > 1 ? 's' : ''} each</span></span>
           <button onClick={() => ui.feedback(A.deliver(g, id, 1))}>Deliver 1</button>
           <button onClick={() => ui.feedback(A.deliver(g, id, qty))}>Deliver all</button></div>
-      ))}</div> : <p className="dim">Harvest crops first. Each crop delivered is one pood toward the Plan, plus a workday credit.</p>}
+      ))}</div> : <p className="dim">Harvest crops first. Grain, flax and sunflowers weigh more poods than potatoes and cabbage.</p>}
+      <p className="tiny dim">Every pood here is a pood the village does not eat. Food crops can go to the granary in the barn instead.</p>
+    </Frame>
+  );
+}
+
+// ---------------- granary & brigade (barn) ----------------
+function Granary({ ui, close }) {
+  const { g } = ui;
+  const kz = g.kolkhoz;
+  const food = allItems(g).filter(([id]) => CROPS[id]?.food);
+  const days = Math.floor(kz.granary / RATION_PER_DAY);
+  const dry = Object.values(g.soil).filter(s => s.crop && !s.watered).length;
+  return (
+    <Frame title="Kolkhoz Granary · Амбар" sub={`${kz.granary} rations · the village eats ${RATION_PER_DAY} a night · ${kz.hungerDays ? `HUNGRY for ${kz.hungerDays} day${kz.hungerDays > 1 ? 's' : ''}` : `${days} days of food`}`} onClose={close} wide>
+      {kz.hungerDays > 0 && <p className="warn">The village is going hungry. Solidarity falls every night, and after {HUNGER_EXODUS_DAYS} hungry nights in a row the families will leave Krasnopolye.</p>}
+      {food.length ? <div className="grid-list">{food.map(([id, qty]) => (
+        <div key={id} className="row"><ItemIcon id={id} /><span className="grow">{ITEMS[id].name} <span className="dim">×{qty} · {CROPS[id].food} rations each</span></span>
+          <button onClick={() => ui.feedback(A.storeGranary(g, id, 1))}>Store 1</button>
+          <button onClick={() => ui.feedback(A.storeGranary(g, id, qty))}>Store all</button></div>
+      ))}</div> : <p className="dim">No food crops to store. Potatoes, cabbage, wheat, barley and rye feed the village; flax and sunflowers do not.</p>}
+      <div className="row brigade">
+        <span className="grow"><b>Order Anya's brigade into the fields</b><br /><span className="tiny">Waters every dry sown plot ({dry} now). Costs {BRIGADE_COST.trudodni} trudodni and {BRIGADE_COST.rations} rations. Once a day. You have {g.player.trudodni.toFixed(1)} trudodni.</span></span>
+        <button disabled={kz.brigadeDay === g.dayIndex} onClick={() => ui.feedback(A.orderBrigade(g))}>{kz.brigadeDay === g.dayIndex ? 'Out working' : 'Send brigade'}</button>
+      </div>
+      <p className="tiny dim">You earn trudodni (workday credits) by harvesting, storing food and delivering to the State.</p>
     </Frame>
   );
 }
@@ -249,17 +274,64 @@ function Sleep({ ui, close }) {
 
 function Summary({ ui, data, close }) {
   const { g } = ui;
+  const sc = data.seasonChange;
+  const done = () => { if (g.ending && !g.ending.seen) ui.setModal({ name: 'ending', data: {} }); else close(); };
   return (
-    <Frame title={data.passedOut ? 'You collapsed in the field…' : 'A new day dawns'} sub={`${SEASON_LABEL[g.time.season]} · Day ${g.time.day} · ${g.weather}`} onClose={close}>
+    <Frame title={data.passedOut ? 'You collapsed in the field…' : 'A new day dawns'} sub={`${SEASON_LABEL[g.time.season]} · Day ${g.time.day} · ${g.weather}`} onClose={done}>
       {data.passedOut && <p className="warn">Neighbours carried you home. You lost 20 ₽ and wake with less energy.</p>}
       <ul className="summary">
-        <li>{data.grown} plots grew overnight</li>
+        <li>{data.grown} plot{data.grown === 1 ? '' : 's'} grew overnight</li>
+        {data.crows > 0 && <li className="warn">Crows ate {data.crows} young crop{data.crows > 1 ? 's' : ''}. A scarecrow protects plots within 4 tiles.</li>}
         {data.products > 0 && <li>{data.products} animals have milk or eggs ready</li>}
         {data.withered > 0 && <li className="warn">{data.withered} out-of-season crops withered</li>}
-        {data.seasonChange && <li className={data.seasonChange.met ? 'green' : 'warn'}>Season ended: {data.seasonChange.delivered}/{data.seasonChange.quota} poods. {data.seasonChange.met ? 'Plan fulfilled! +200 ₽, +10 solidarity.' : 'Plan failed. −10 solidarity.'}</li>}
+        {data.hunger ? <li className="warn">The granary is empty. The village went to bed hungry ({data.hunger} night{data.hunger > 1 ? 's' : ''} running). −4 solidarity.</li>
+          : <li>The village ate {RATION_PER_DAY} rations · {g.kolkhoz.granary} left</li>}
+        {data.events?.map((e, i) => <li key={i} className={e.tone}>{e.text}</li>)}
+        {sc && (sc.met
+          ? <li className="green">Season ended: {sc.delivered}/{sc.quota} poods. Plan fulfilled! +{sc.bonus} ₽, +10 solidarity.{sc.cleared ? ' One failed plan is struck from your record.' : ''}</li>
+          : <li className="warn">Season ended: {sc.delivered}/{sc.quota} poods. Plan failed ({sc.strikes} of {MAX_STRIKES} on record). {sc.penalty || ''}</li>)}
         <li>Game saved.</li>
       </ul>
-      <button onClick={close}>Begin the day (Enter)</button>
+      <button onClick={done}>{g.ending && !g.ending.seen ? 'Read the district verdict' : 'Begin the day (Enter)'}</button>
+    </Frame>
+  );
+}
+
+const ENDINGS = {
+  hero: { title: 'Order of the Red Banner of Labour', text: 'Every plan fulfilled, and not one family went hungry. The district bulletin prints your photograph. Volkov shakes your hand for slightly too long and says nothing at all, which from him is a eulogy. Krasnopolye will remember 1930 as the year the Chairman kept faith with both the Plan and the village.' },
+  iron: { title: 'The Iron Chairman', text: 'The wagons left full. The district is delighted. In Krasnopolye the bread ran out before the snow did, and Marfa no longer lights candles for you. You kept the Plan. Whether you kept the village is a question nobody will ask you out loud.' },
+  village: { title: "The Village's Chairman", text: 'The district is not pleased with your figures, and Volkov\'s letters grow longer. But the granary held, the children ate, and the Assembly votes with you. You chose the village over the Plan. In 1930 that is a brave thing, and a dangerous one.' },
+  survivor: { title: 'Another Year Survived', text: 'Some plans met, some missed, some hungry nights. Krasnopolye is still here, and so are you. In 1930 that counts for more than the bulletins admit.' },
+  removed: { title: 'Relieved of Your Post', text: 'A third failed plan. The district committee sends a car. Volkov reads the order in the Selsoviet hall without looking up from the paper. A new Chairman arrives from the city next week. He has never seen a plough.', final: true },
+  exodus: { title: 'The Empty Village', text: 'A week of hunger. One night the Sokolovs load a cart and do not come back; by the end of the month half the isbas are dark. The kolkhoz cannot plant what it has no hands to plant. The district blames the Chairman, and for once Volkov does not argue.', final: true },
+};
+
+function Ending({ ui, close }) {
+  const { g } = ui;
+  const e = ENDINGS[g.ending.id];
+  const st = g.stats, kz = g.kolkhoz;
+  const fr = Object.values(g.npcs).reduce((a, n) => a + n.friendship, 0) / 5;
+  useEffect(() => { g.ending.seen = true; ui.notify(true); }, []); // eslint-disable-line
+  return (
+    <Frame title={e.final ? 'The End' : `The Year ${g.time.year - 1} Is Judged`} sub="Kolkhoz Dawn of October · Krasnopolye" onClose={e.final ? () => {} : close} noClose={e.final} wide>
+      <div className={`ending ${e.final ? 'final' : ''}`}>
+        <div className="verdict">{e.title}</div>
+        <p>{e.text}</p>
+        <ul className="stats">
+          <li>Plans fulfilled: {kz.seasonsMet}</li>
+          <li>Plans failed: {st.seasonsFailed}</li>
+          <li>Hungry nights: {st.hungerDaysTotal}</li>
+          <li>Rations requisitioned: {st.requisitioned}</li>
+          <li>Solidarity: {Math.round(kz.solidarity)}</li>
+          <li>Average friendship: {fr.toFixed(1)}/10</li>
+          <li>Crops lost to crows: {st.cropsLostToCrows}</li>
+          <li>Days as Chairman: {st.daysPlayed}</li>
+        </ul>
+        <div className="row">
+          {!e.final && <button onClick={close}>Carry on as Chairman</button>}
+          <button className={e.final ? '' : 'danger'} onClick={() => ui.newGame()}>Start a new game</button>
+        </div>
+      </div>
     </Frame>
   );
 }
@@ -289,10 +361,18 @@ function Handbook({ ui, close }) {
           <li><b>1-0 / mouse wheel</b> choose belt slot</li>
           <li><b>I</b> backpack · <b>G</b> Gosplan · <b>M</b> map · <b>H</b> handbook · <b>V</b> visual filter · <b>Esc</b> close</li>
         </ul></section>
+        <section><h3>The Plan and the village</h3><ul>
+          <li>Each season the district sets a quota in poods. Grain, flax and sunflowers weigh 2-3 poods; potatoes and cabbage 1.</li>
+          <li>Fill the plan early and Volkov volunteers you for a bigger one. Fall behind and he writes to the district.</li>
+          <li>A failed plan goes on your record and brings requisitions: grain, money, then the seed fund. Three failures and you are removed. A fulfilled plan clears one.</li>
+          <li>The village eats {RATION_PER_DAY} rations from the barn granary every night. Store food crops there. A week of hunger empties Krasnopolye.</li>
+          <li>Trudodni pay Anya's brigade to water your fields. Crows eat unprotected seedlings; scarecrows stop them. The tractor wears out as it plows.</li>
+          <li>At the end of winter the district judges your first year.</li>
+        </ul></section>
         <section><h3>The day</h3><ul>
           <li>Clear rocks (pickaxe), stumps (axe), weeds (sickle or hoe). Till, sow in season, water daily.</li>
           <li>Deliver harvests to the red State Wagon. Fulfil the seasonal quota by day 14.</li>
-          <li>Fill the barn troughs; collect milk and eggs the next morning.</li>
+          <li>Fill the barn troughs (one hay or fiber per animal); collect milk and eggs the next morning. Pet animals daily for double yields.</li>
           <li>Sleep in the Isba bed before midnight or you will collapse.</li>
           <li>Talk to villagers daily. Answer their questions well and give gifts they like to unlock personal stories.</li>
         </ul></section>
@@ -312,6 +392,8 @@ export default function Modals({ modal, ui }) {
     case 'workbench': return <Crafting ui={ui} station="workbench" close={close} />;
     case 'assembly': return <Assembly ui={ui} close={close} />;
     case 'deliver': return <Deliver ui={ui} close={close} />;
+    case 'granary': return <Granary ui={ui} close={close} />;
+    case 'ending': return <Ending ui={ui} close={close} />;
     case 'gosplan': return <Gosplan ui={ui} close={close} />;
     case 'backpack': return <Backpack ui={ui} close={close} />;
     case 'sleep': return <Sleep ui={ui} close={close} />;

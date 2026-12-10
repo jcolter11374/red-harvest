@@ -25,6 +25,8 @@ const growing = g => Object.values(g.soil).filter(s => s.crop).length;
 // final pools are tiered by friendship.
 const GREETINGS = {
   marfa: [
+    [g => g.kolkhoz.hungerDays > 0, ['The children asked me for bread this morning and I gave them a story instead. Stories do not fill bellies, Chairman. Fill the granary.', 'Hunger is a quiet thing at first. Then it is not quiet at all. The granary, child. Please.']],
+    [g => g.kolkhoz.strikes >= 2, ['They took the seed grain. My grandmother lived through the famine of ninety-one, and she said the first thing they take is always the seed.']],
     [g => hour(g) < 8, ['Up with the rooster, Chairman? Good. The rooster is the only one in this village who never misses a day.', 'Morning dew on the cabbages. That is the earth saying thank you before you have even started.']],
     [g => hour(g) >= 20, ['It is late, golubchik. Even Stalin sleeps, they say. Go home to your stove.', 'The stars are out. My mother used to say each one is a soul counting the sheaves below.']],
     [g => g.weather === 'rain', ['Rain! My knees told me yesterday. Never trust the radio over an old woman\'s knees.', 'Let it rain. Every drop is one less bucket for you to carry from the well.']],
@@ -34,6 +36,8 @@ const GREETINGS = {
     [g => g.time.season === 'autumn' && g.time.day <= 2, ['Autumn already. Time to salt the cabbage and patch the felt boots.']],
   ],
   vasily: [
+    [g => g.tractor.broken, ['She threw a rod. I told you, second gear! One part and one can of kerosene and I will have her purring again.']],
+    [g => g.tractor.repaired && g.tractor.condition <= 25, ['Hear that knock? That is the sound of a tractor telling you she is tired. Ease off, or she will quit on you in the middle of a furrow.']],
     [g => !g.tractor.repaired && g.time.day >= 5, ['Still no parts? The Fordson is sulking in her bay like a jilted bride. Two sets of parts, one can of kerosene.']],
     [g => g.tractor.repaired && g.tractor.fuel < 15, ['Her tank is nearly dry, Chairman. A tractor runs on kerosene, not on slogans.']],
     [g => g.tractor.repaired, ['She runs! Every time I hear that engine I could kiss the district committee. Almost.', 'Treat her gently in the furrows. Second gear, never third, and she will plow until Judgement Day.']],
@@ -42,6 +46,10 @@ const GREETINGS = {
     [g => planState(g) === 'behind', ['Three kolkhozes wait for the one tractor. If your fields are slow, mine are slow. We are chained together, you and I.']],
   ],
   volkov: [
+    [g => g.kolkhoz.strikes >= 2, ['Two failed plans, Chairman. I have defended you to the district once. I will not be able to do it a second time. Do you understand me?']],
+    [g => g.kolkhoz.strikes === 1 && planState(g) !== 'done', ['One failed plan is on your record. The district has a long memory and a short temper. So do I.']],
+    [g => g.kolkhoz.counterPlan && planState(g) !== 'done', ['Yes, I volunteered you for the counter-plan. Do not look at me like that. Good work is rewarded with more work. That is socialism.']],
+    [g => g.kolkhoz.hungerDays > 0, ['The village complains of hunger. Complaints are noted. Complaints are not an excuse to short the wagon.']],
     [g => planState(g) === 'done', ['The plan for this season is fulfilled. I will report it to the district. You have done well, Chairman. Do not let it go to your head.']],
     [g => planState(g) === 'critical', ['Chairman. There are three days left and the wagon is half empty. The district does not accept weather as an explanation. Neither do I.']],
     [g => planState(g) === 'behind', ['The figures are behind the line. Every pood we fail to deliver is a pood some worker in Stalingrad does not eat.']],
@@ -50,6 +58,9 @@ const GREETINGS = {
     [g => hour(g) >= 20, ['You find me still at my papers. The district wants a report by the first post, and the first post comes at five.']],
   ],
   anya: [
+    [g => g.kolkhoz.hungerDays > 0, ['The brigade will not go out on empty stomachs, Chairman. I cannot make them, and I will not try. Put food in the granary.']],
+    [g => g.kolkhoz.granary < 9, ['The granary bins are nearly bare. Two more nights, maybe three. Potatoes, cabbage, grain, anything!']],
+    [g => g.player.trudodni >= 6 && g.kolkhoz.brigadeDay !== g.dayIndex, ['You have workdays on the books, Chairman. Say the word at the granary and my brigade will water every row you have sown.']],
     [g => g.livestock.some(a => a.product), ['Zorka is waiting for you, Chairman! Fresh milk. Do not make her wait, she sulks worse than Vasily.']],
     [g => g.livestock.every(a => !a.fed) && hour(g) >= 14, ['The troughs are empty and the cows are mooing at me like I am the one who forgot. Please fill them, Chairman!']],
     [g => g.livestock.every(a => a.fed), ['Everyone is fed! Listen to them chewing. That is the happiest sound in the whole Soviet Union.']],
@@ -57,6 +68,7 @@ const GREETINGS = {
     [g => g.weather === 'rain', ['Rain means everyone squeezes into the barn. Ryaba has claimed the hay bale and will not share it.']],
   ],
   pyotr: [
+    [g => g.kolkhoz.hungerDays > 0, ['People are coming down to the river with lines who have never fished in their lives. That is how you know a village is hungry.']],
     [g => g.weather === 'rain', ['Rain on the river. The pike rise to look at it. Good day for fishing, bad day for my bones.']],
     [g => g.weather === 'snow', ['The Volga is grey and slow now. In a few weeks you will walk across her. Do not, unless I walk first.']],
     [g => hour(g) >= 19, ['Evening is when the river talks. Sit, if you have time. You never have time, Chairman.']],
@@ -241,6 +253,8 @@ export function composeTelegram(g) {
   if (g.time.season === 'spring') extra.push('FLAX AND WHEAT ARE PRIORITY CROPS THIS SPRING');
   if (!g.kolkhoz.resolutions.includes('literacy')) extra.push('LITERACY CIRCLES ARE ENCOURAGED');
   if (!g.kolkhoz.resolutions.includes('electrification')) extra.push('ELECTRIFICATION PLUS SOVIET POWER EQUALS COMMUNISM');
+  if (g.kolkhoz.granary < 9) extra.push('REPORTS OF FOOD SHORTAGE ARE KULAK RUMOURS DO NOT SPREAD THEM');
+  if (g.kolkhoz.strikes) extra.push(`${g.kolkhoz.strikes} FAILED PLAN${g.kolkhoz.strikes > 1 ? 'S' : ''} ON RECORD`, 'DISTRICT IS WATCHING');
   if (g.kolkhoz.solidarity < 10) extra.push('REPORTS OF LOW MORALE IN KRASNOPOLYE WORK WITH THE PEOPLE');
   if (growing(g) === 0 && g.time.season !== 'winter') extra.push('NO SOWING REPORTED EXPLAIN');
   extra.push(pick(['THE PLAN IS LAW', 'FIVE YEAR PLAN IN FOUR YEARS', 'FOR THE COLLECTIVE', 'GLORY TO LABOUR', 'EVERY POOD COUNTS'], seed + 3));

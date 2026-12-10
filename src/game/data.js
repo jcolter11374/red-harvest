@@ -8,17 +8,30 @@ export const SEASON_LABEL = {
   winter: 'Winter · Зима',
 };
 export const DAYS_PER_SEASON = 14;
-export const SEASON_QUOTA = { spring: 30, summer: 45, autumn: 50, winter: 15 };
+export const SEASON_QUOTA = { spring: 35, summer: 50, autumn: 55, winter: 20 };
 
+// ---- stakes ----
+export const RATION_PER_DAY = 3;      // granary rations the village eats each night
+export const START_GRANARY = 24;
+export const HUNGER_EXODUS_DAYS = 7;  // consecutive hungry days before families leave
+export const MAX_STRIKES = 3;         // failed plans before the district removes you
+export const PROCUREMENT_PER_POOD = 5; // rubles the State pays per pood (deliberately low)
+export const BRIGADE_COST = { trudodni: 6, rations: 2 };
+export const CROW_CHANCE = 0.05;      // per unprotected growing plot per night
+export const SCARECROW_RADIUS = 4;
+export const TRACTOR_WEAR = 2;        // condition lost per 3x3 plow
+
+// poods: weight credited toward the State Plan. food: rations it adds to the kolkhoz granary
+// (0 = industrial crop the village cannot eat).
 export const CROPS = {
-  potato:    { name: 'Potato',     seasons: ['spring', 'summer'], days: 5, color: '#c9a66b', leaf: '#4f8a3a', sell: 14, poods: 1 },
-  wheat:     { name: 'Spring Wheat', seasons: ['spring', 'summer'], days: 7, color: '#e8c547', leaf: '#7fa64a', sell: 20, poods: 1 },
-  barley:    { name: 'Barley',     seasons: ['spring', 'summer'], days: 5, color: '#d9b86c', leaf: '#86a84e', sell: 16, poods: 1 },
-  flax:      { name: 'Flax',       seasons: ['spring'],           days: 6, color: '#6f8fd8', leaf: '#5f9a4a', sell: 22, poods: 1 },
-  beet:      { name: 'Sugar Beet', seasons: ['summer'],           days: 6, color: '#a3304a', leaf: '#3f8a3a', sell: 24, poods: 1 },
-  sunflower: { name: 'Sunflower',  seasons: ['summer'],           days: 8, color: '#f1c40f', leaf: '#3f7a2a', sell: 30, poods: 1 },
-  cabbage:   { name: 'Cabbage',    seasons: ['autumn', 'spring'], days: 6, color: '#9fd27a', leaf: '#5aa34a', sell: 18, poods: 1 },
-  rye:       { name: 'Winter Rye', seasons: ['autumn', 'winter'], days: 8, color: '#c8a24a', leaf: '#6f9a4a', sell: 20, poods: 1 },
+  potato:    { name: 'Potato',     seasons: ['spring', 'summer'], days: 5, color: '#c9a66b', leaf: '#4f8a3a', sell: 14, poods: 1, food: 2 },
+  wheat:     { name: 'Spring Wheat', seasons: ['spring', 'summer'], days: 7, color: '#e8c547', leaf: '#7fa64a', sell: 22, poods: 2, food: 2 },
+  barley:    { name: 'Barley',     seasons: ['spring', 'summer'], days: 6, color: '#d9b86c', leaf: '#86a84e', sell: 18, poods: 2, food: 2 },
+  flax:      { name: 'Flax',       seasons: ['spring'],           days: 6, color: '#6f8fd8', leaf: '#5f9a4a', sell: 24, poods: 2, food: 0 },
+  beet:      { name: 'Sugar Beet', seasons: ['summer'],           days: 6, color: '#a3304a', leaf: '#3f8a3a', sell: 24, poods: 2, food: 1 },
+  sunflower: { name: 'Sunflower',  seasons: ['summer'],           days: 8, color: '#f1c40f', leaf: '#3f7a2a', sell: 32, poods: 3, food: 0 },
+  cabbage:   { name: 'Cabbage',    seasons: ['autumn', 'spring'], days: 6, color: '#9fd27a', leaf: '#5aa34a', sell: 18, poods: 1, food: 2 },
+  rye:       { name: 'Winter Rye', seasons: ['autumn', 'winter'], days: 8, color: '#c8a24a', leaf: '#6f9a4a', sell: 22, poods: 2, food: 2 },
 };
 
 // Every inventory item. kind: tool | seed | crop | food | material | fish | product
@@ -31,7 +44,7 @@ export const ITEMS = {
   rod:      { name: 'Fishing Rod',    kind: 'tool', desc: 'Cast into the Volga.' },
   wood:     { name: 'Wood',           kind: 'material', price: 4 },
   stone:    { name: 'Stone',          kind: 'material', price: 3 },
-  fiber:    { name: 'Fiber',          kind: 'material', price: 1 },
+  fiber:    { name: 'Fiber',          kind: 'material', price: 1, desc: 'Cut weeds. Works as fodder in a pinch.' },
   parts:    { name: 'Tractor Parts',  kind: 'material', price: 60 },
   fuel:     { name: 'Kerosene',       kind: 'material', price: 25 },
   milk:     { name: 'Milk',           kind: 'product', price: 18 },
@@ -45,15 +58,16 @@ export const ITEMS = {
   ukha:     { name: 'Ukha (Fish Soup)',     kind: 'food', price: 50, energy: 50, speed: 90 },
   kasha:    { name: 'Kasha',          kind: 'food', price: 30, energy: 30 },
   draniki:  { name: 'Draniki',        kind: 'food', price: 35, energy: 35 },
-  scarecrow:{ name: 'Scarecrow',      kind: 'material', price: 40 },
+  scarecrow:{ name: 'Scarecrow',      kind: 'material', price: 40, desc: 'Place on the field. Keeps crows off plots within 4 tiles.' },
+  hay:      { name: 'Hay',            kind: 'material', price: 2, desc: 'Fodder. One per animal at the barn troughs.' },
 };
 for (const [id, c] of Object.entries(CROPS)) {
-  ITEMS[`seed_${id}`] = { name: `${c.name} Seeds`, kind: 'seed', crop: id, price: Math.round(c.sell * 0.4) };
+  ITEMS[`seed_${id}`] = { name: `${c.name} Seeds`, kind: 'seed', crop: id, price: Math.round(c.sell * 0.3) };
   ITEMS[id] = { name: c.name, kind: 'crop', price: c.sell };
 }
 
-export const TOOLS_FOR_DEBRIS = { rock: 'pickaxe', stump: 'axe', weed: 'sickle' };
-export const DEBRIS_DROPS = { rock: 'stone', stump: 'wood', weed: 'fiber' };
+export const TOOLS_FOR_DEBRIS = { rock: 'pickaxe', stump: 'axe', weed: 'sickle', scarecrow: 'axe' };
+export const DEBRIS_DROPS = { rock: 'stone', stump: 'wood', weed: 'fiber', scarecrow: 'scarecrow' };
 
 export const RECIPES = {
   stove: [
@@ -69,7 +83,7 @@ export const RECIPES = {
   ],
 };
 
-export const SHOP_STOCK = ['seed_potato', 'seed_wheat', 'seed_barley', 'seed_flax', 'seed_beet', 'seed_sunflower', 'seed_cabbage', 'seed_rye', 'fuel', 'parts'];
+export const SHOP_STOCK = ['seed_potato', 'seed_wheat', 'seed_barley', 'seed_flax', 'seed_beet', 'seed_sunflower', 'seed_cabbage', 'seed_rye', 'hay', 'scarecrow', 'fuel', 'parts'];
 
 export const NPCS = {
   marfa:   { short: 'Marfa', name: 'Babushka Marfa', title: 'Village elder',        zone: 'village',   x: 15, y: 14, shirt: '#7b3f8c', skirt: '#4a2a5a', hair: '#d8d4cc', kerchief: '#c0392b', likes: ['cabbage', 'mushroom', 'berries'], },

@@ -88,7 +88,7 @@ export function render(r, sim, g) {
 
   // 4. Y-sorted entities, by ground baseline (footY in px)
   const list = [];
-  const ctxFor = { season, night, electrified, indoor: zone.indoor, flicker: Math.sin(t * 13) > 0, fed: g.livestock.some(a => a.fed), unread: g.telegrams.some(m => !m.read), blink: Math.sin(t * 6) > 0 };
+  const ctxFor = { season, night, electrified, indoor: zone.indoor, flicker: Math.sin(t * 13) > 0, fed: g.livestock.some(a => a.fed), unread: g.telegrams.some(m => !m.read), granary: g.kolkhoz.granary, blink: Math.sin(t * 6) > 0 };
   for (const o of zone.objects) {
     if (o.ground) continue;
     const footY = (o.y + (o.h || 1)) * TILE - (o.type === 'banner' && zone.indoor ? 32 : 0);

@@ -16,6 +16,16 @@ npm run dev          # http://localhost:5173
 npm run build        # static files in dist/
 ```
 
+## Stakes
+
+- **The Plan.** Each 14-day season has a quota in poods. Grain, flax and beet count 2 poods, sunflowers 3, potatoes and cabbage 1. The State pays only 5 ₽ a pood.
+- **Inspection.** On day 8, a kolkhoz at 70% or more of its quota gets a counter-plan (+25%, with a bonus). One under 30% gets a warning.
+- **Failed plans.** The first brings a requisition of half the granary and a 150 ₽ fine. The second seizes the seed fund. The third removes you from your post, and the game is over. Each fulfilled plan clears one failure.
+- **The granary.** The village eats 3 rations a night from the barn granary. Food crops can go there or to the State. Seven hungry nights in a row and the families leave, and the game is over.
+- **Trudodni** pay Anya's brigade to water every sown plot (6 trudodni + 2 rations, once a day).
+- **Upkeep.** Animals need one hay or fiber each, and well-loved animals sometimes give double. Crows eat unprotected seedlings, and scarecrows guard a 4-tile radius. The tractor wears out as it plows and must be fixed when it breaks.
+- **The year.** When winter ends, the district judges the year with one of four verdicts, and you can carry on playing.
+
 ## Controls
 
 | Input | Action |
