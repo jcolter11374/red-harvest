@@ -5,6 +5,7 @@ import * as A from '../game/actions.js';
 import { drawCharacter } from '../engine/sprites.js';
 import { greeting, availableTopics, topicLine, lockedTopicCount, todaysBanter, answerBanter, GIFT_LINES, composeTelegram } from '../game/dialogue.js';
 import ItemIcon from './ItemIcon.jsx';
+import { HISTORY_NOTES, ALWAYS_NOTES, FURTHER_READING, historyEvent, chooseHistory, markRead, ensureHistory } from '../game/history.js';
 
 function Frame({ title, sub, onClose, children, wide }) {
   return (
@@ -207,6 +208,53 @@ function Gosplan({ ui, close }) {
   );
 }
 
+// ---------------- newspaper: dated history items and the Chairman's decisions ----------------
+function Newspaper({ ui, close, focus }) {
+  const { g } = ui;
+  const h = ensureHistory(g);
+  const items = [...h.received].reverse().map(historyEvent).filter(Boolean);
+  const firstOpen = items.find(e => e.choices && !(e.id in h.choices));
+  const [openId, setOpenId] = useState(focus || firstOpen?.id || items[0]?.id);
+  useEffect(() => { if (openId) { markRead(g, openId); ui.notify(true); } }, [openId]); // eslint-disable-line
+  const e = openId && historyEvent(openId);
+  const decided = e && e.id in h.choices;
+  return (
+    <Frame title="Newspapers and Dispatches · Газеты" sub="Krasnopolye, Lower Volga · the real events of 1930-31 as they reach the village" onClose={close} wide>
+      {!items.length ? <p className="dim">No news has reached the village yet.</p> : (
+        <div className="news">
+          <ul className="news-list">
+            {items.map(it => {
+              const pending = it.choices && !(it.id in h.choices);
+              return (
+                <li key={it.id} className={`${it.id === openId ? 'on' : ''} ${h.read.includes(it.id) ? '' : 'unread'}`} onClick={() => setOpenId(it.id)}>
+                  {pending && <span className="warn">● </span>}<b>{it.headline}</b><br /><span className="tiny dim">{it.paper} · {it.date}</span>
+                </li>
+              );
+            })}
+          </ul>
+          {e && (
+            <article className="newsprint">
+              <div className="masthead">{e.paper}<span>{e.date}</span></div>
+              <h3>{e.headline}</h3>
+              {e.body.map((para, i) => <p key={i}>{para}</p>)}
+              {e.choices && !decided && (
+                <div className="news-choices">
+                  <div className="tiny">The Chairman must decide:</div>
+                  {e.choices.map((c, i) => (
+                    <button key={i} disabled={c.cost && g.player.rubles < c.cost} onClick={() => { ui.feedback(chooseHistory(g, e.id, i)); setOpenId(e.id); }}>{c.label}</button>
+                  ))}
+                </div>
+              )}
+              {decided && <div className="news-outcome"><div className="tiny">You chose: {e.choices[h.choices[e.id]].label}</div><p>{h.outcomes[e.id]}</p></div>}
+              {e.notes && <p className="tiny note-link">Background in the Handbook (H): {e.notes.map(n => HISTORY_NOTES[n].title).join(' · ')}</p>}
+            </article>
+          )}
+        </div>
+      )}
+    </Frame>
+  );
+}
+
 // ---------------- backpack ----------------
 function Backpack({ ui, close }) {
   const { g } = ui;
@@ -257,6 +305,7 @@ function Summary({ ui, data, close }) {
         {data.products > 0 && <li>{data.products} animals have milk or eggs ready</li>}
         {data.withered > 0 && <li className="warn">{data.withered} out-of-season crops withered</li>}
         {data.seasonChange && <li className={data.seasonChange.met ? 'green' : 'warn'}>Season ended: {data.seasonChange.delivered}/{data.seasonChange.quota} poods. {data.seasonChange.met ? 'Plan fulfilled! +200 ₽, +10 solidarity.' : 'Plan failed. −10 solidarity.'}</li>}
+        {data.history && <li className="gold">{data.history.decision ? 'A decision awaits you: ' : 'In the paper: '}“{data.history.headline}” <button className="link" onClick={() => ui.setModal({ name: 'newspaper', data: { focus: data.history.id } })}>Read (N)</button></li>}
         <li>Game saved.</li>
       </ul>
       <button onClick={close}>Begin the day (Enter)</button>
@@ -278,15 +327,35 @@ function MapView({ ui, close }) {
   );
 }
 
+function HistoryNotes({ g }) {
+  const h = ensureHistory(g);
+  const unlocked = new Set(ALWAYS_NOTES);
+  for (const id of h.received) for (const n of historyEvent(id)?.notes || []) unlocked.add(n);
+  const ids = Object.keys(HISTORY_NOTES);
+  const locked = ids.filter(i => !unlocked.has(i)).length;
+  return (
+    <div className="history-notes">
+      <p className="tiny dim">Krasnopolye and its people are invented. The decrees, dates and events around them are real. More notes unlock as news reaches the village. {locked > 0 && `(${locked} still to come.)`}</p>
+      {ids.filter(i => unlocked.has(i)).map(i => (
+        <section key={i}><h3>{HISTORY_NOTES[i].title} <span className="dim">· {HISTORY_NOTES[i].ru}</span></h3><p>{HISTORY_NOTES[i].text}</p></section>
+      ))}
+      <section><h3>Further reading</h3><ul>{FURTHER_READING.map(r => <li key={r}>{r}</li>)}</ul></section>
+    </div>
+  );
+}
+
 function Handbook({ ui, close }) {
+  const [tab, setTab] = useState('play');
   return (
     <Frame title="Chairman's Handbook" sub="Red Harvest: Kolkhoz 1930" onClose={close} wide>
-      <div className="handbook">
+      <div className="tabs"><button className={tab === 'play' ? 'on' : ''} onClick={() => setTab('play')}>How to play</button><button className={tab === 'history' ? 'on' : ''} onClick={() => setTab('history')}>History · История</button></div>
+      {tab === 'history' ? <HistoryNotes g={ui.g} /> : <div className="handbook">
         <section><h3>Controls</h3><ul>
           <li><b>WASD / Arrows</b> move · <b>Shift</b> sprint · <b>R</b> toggle sprint</li>
           <li><b>Click</b> a highlighted tile to act; <b>click and drag</b> to till, water, sow or harvest rows</li>
           <li><b>E / Space</b> act on the tile you face · <b>F</b> eat selected food</li>
           <li><b>1-0 / mouse wheel</b> choose belt slot</li>
+          <li><b>N</b> newspaper: news of 1930 and decisions for the Chairman</li>
           <li><b>I</b> backpack · <b>G</b> Gosplan · <b>M</b> map · <b>H</b> handbook · <b>V</b> visual filter · <b>Esc</b> close</li>
         </ul></section>
         <section><h3>The day</h3><ul>
@@ -297,7 +366,7 @@ function Handbook({ ui, close }) {
           <li>Talk to villagers daily. Answer their questions well and give gifts they like to unlock personal stories.</li>
         </ul></section>
         <button className="danger" onClick={() => { if (window.confirm('Erase your save and start over?')) ui.newGame(); }}>Start a new game</button>
-      </div>
+      </div>}
     </Frame>
   );
 }
@@ -317,6 +386,7 @@ export default function Modals({ modal, ui }) {
     case 'sleep': return <Sleep ui={ui} close={close} />;
     case 'summary': return <Summary ui={ui} data={data} close={close} />;
     case 'map': return <MapView ui={ui} close={close} />;
+    case 'newspaper': return <Newspaper ui={ui} close={close} focus={data?.focus} />;
     case 'handbook': return <Handbook ui={ui} close={close} />;
     default: return null;
   }
