@@ -21,7 +21,8 @@ npm run build        # static files in dist/
 | Input | Action |
 | --- | --- |
 | WASD / Arrows | Move (Shift sprints, R toggles sprint) |
-| Click / click-and-drag | Act on the highlighted tile: till, water, sow, harvest, clear rows |
+| Click / click-and-drag | Act on the highlighted tile: till, water, sow, harvest, clear rows. Out of reach, the chairman walks over first, so a drag works a whole row |
+| Touch (phones, tablets) | Joystick bottom-left, Act / Eat / Run buttons bottom-right; tap a tile to walk there and act. Play in landscape |
 | E / Space | Act on the tile you face, talk to the nearest villager, enter doorways |
 | F | Eat the selected food |
 | 1-0 / mouse wheel | Choose belt slot |
@@ -47,6 +48,9 @@ Design choices from the implementation plan:
 
 - High-frequency state (position, camera, keys, swing timers, particles) lives in refs; React re-renders only on discrete actions or at most every 200 ms.
 - Pointer math uses the drawn 3:2 rectangle inside the `object-fit: contain` canvas, so clicks land on the right tile at any window shape.
+- In-world text (name tags, action labels, floating numbers) is drawn on a second canvas at the screen's real resolution, so it stays sharp while the pixel art is upscaled.
+- Click-to-walk uses a breadth-first search over the zone's tiles, so it routes around rocks and fences. Drags queue every tile the pointer crosses.
+- A day runs 6:00 to midnight in about 9 real minutes (`MIN_PER_SEC` in `src/engine/constants.js`). Nights use a darkness layer with light pools cut out for windows, stoves and the chairman's lantern.
 - Every vertical thing (buildings, trees, debris, crops, villagers, animals, tractor, player) is sorted by its ground line each frame.
 - Doorways auto-enter when you walk into them, but only while moving toward them, after a 0.8 s cooldown, and you arrive one tile away from the return door, so there is no bounce-back.
 - Saves go to `localStorage` on sleep, every 30 s, and on tab close. Older saves are hydrated with defaults for any missing fields.

@@ -6,10 +6,18 @@ import { NPCS } from '../game/data.js';
 import { hoverInfo } from './sim.js';
 import { R, drawTile, drawCharacter, drawAnimal, drawTractor, drawTree, drawDebris, drawCrop, drawForage, drawBuilding, drawProp } from './sprites.js';
 
-export function createRenderer(canvas) {
+export function createRenderer(canvas, textCanvas) {
   const c = canvas.getContext('2d');
   c.imageSmoothingEnabled = false;
-  return { c, cacheKey: null, cache: null, weather: [] };
+  const light = document.createElement('canvas');
+  light.width = VIEW_W; light.height = VIEW_H;
+  return {
+    c, cacheKey: null, cache: null, weather: [],
+    light, lc: light.getContext('2d'),
+    // In-world text is drawn on a second canvas at the screen's real resolution, so it
+    // stays sharp instead of being upscaled with the pixel art.
+    tc: textCanvas ? textCanvas.getContext('2d') : null, textCanvas, texts: [], textDirty: false,
+  };
 }
 
 function groundCache(r, zone, season) {
@@ -25,13 +33,17 @@ function groundCache(r, zone, season) {
   return cv;
 }
 
+// Darkness over the day: a grey dawn, full light through the afternoon, a long dusk
+// and a properly dark night. Hours past 24 cover the electrification bonus hour.
+const DARK_CURVE = [[0, 0.82], [5, 0.82], [6, 0.5], [7, 0], [17.5, 0], [19, 0.3], [20.5, 0.68], [22, 0.82], [26, 0.82]];
 export function darknessAt(minute, indoor) {
   const h = minute / 60;
-  let d = 0;
-  if (h < 7) d = 0.45 * (7 - h);
-  else if (h >= 18 && h < 21) d = ((h - 18) / 3) * 0.55;
-  else if (h >= 21) d = 0.55 + Math.min(0.1, (h - 21) * 0.04);
-  return indoor ? d * 0.45 : Math.min(0.65, d);
+  let d = 0.82;
+  for (let i = 1; i < DARK_CURVE.length; i++) {
+    const [h1, d1] = DARK_CURVE[i], [h0, d0] = DARK_CURVE[i - 1];
+    if (h <= h1) { d = d0 + (d1 - d0) * ((h - h0) / (h1 - h0)); break; }
+  }
+  return indoor ? d * 0.5 : d;
 }
 
 export function render(r, sim, g) {
@@ -165,7 +177,7 @@ export function render(r, sim, g) {
   // 5. world UI: name tags near NPCs, building labels, reticle, badge
   for (const [id, a] of Object.entries(sim.actors)) {
     if (a.zone !== zone.id || !NPCS[id]) continue;
-    if (Math.hypot(a.x - p.x, a.y - p.y) < 3.2) tag(c, a.x * TILE, a.y * TILE - 30, NPCS[id].short, '#f1e4c0', '#141210');
+    if (Math.hypot(a.x - p.x, a.y - p.y) < 3.2) r.texts.push({ kind: 'tag', x: a.x * TILE, y: a.y * TILE - 30, text: NPCS[id].short, fg: '#f1e4c0', bg: '#141210', border: '#d4af37' });
   }
   const hi = hoverInfo(sim, g);
   if (hi && !sim.paused) {
@@ -175,37 +187,45 @@ export function render(r, sim, g) {
     reticle(c, tx * TILE, ty * TILE, col, t);
     if (ctx) {
       const label = !inReach && !ctx.info ? `${ctx.label} · too far` : !ctx.ok && ctx.need ? `Need ${ctx.need}` : ctx.label;
-      tag(c, tx * TILE + 8, ty * TILE - 6, label, good ? '#f1c40f' : '#f1e4c0', good ? '#141210' : '#2a1410', good ? '#d4af37' : '#8b251a');
+      r.texts.push({ kind: 'tag', x: tx * TILE + 8, y: ty * TILE - 6, text: label, fg: good ? '#f1c40f' : '#f1e4c0', bg: good ? '#141210' : '#2a1410', border: good ? '#d4af37' : '#8b251a' });
     }
   }
-  for (const f of sim.floaters) {
-    c.save();
-    c.globalAlpha = Math.min(1, (f.life - f.t) * 2.5);
-    c.font = 'bold 7px "JetBrains Mono", monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillStyle = '#000'; c.fillText(f.text, Math.round(f.x * TILE) + 1, Math.round(f.y * TILE) - 7);
-    c.fillStyle = f.color; c.fillText(f.text, Math.round(f.x * TILE), Math.round(f.y * TILE) - 8);
-    c.restore();
-  }
+  for (const f of sim.floaters) r.texts.push({ kind: 'float', x: f.x * TILE, y: f.y * TILE - 8, text: f.text, fg: f.color, alpha: Math.min(1, (f.life - f.t) * 2.5) });
   c.restore();
 
-  // 6. lighting
+  // 6. lighting: a darkness layer with light pools cut out of it, then a warm glow on top
   if (dark > 0.01) {
-    c.save();
-    c.fillStyle = `rgba(10, 14, 40, ${dark})`;
-    c.fillRect(0, 0, VIEW_W, VIEW_H);
-    c.globalCompositeOperation = 'lighter';
-    const glow = (wx, wy, rad, a) => {
+    const { lc } = r;
+    lc.globalCompositeOperation = 'source-over';
+    lc.clearRect(0, 0, VIEW_W, VIEW_H);
+    lc.fillStyle = zone.indoor ? `rgba(18, 12, 8, ${dark})` : `rgba(6, 9, 30, ${dark})`;
+    lc.fillRect(0, 0, VIEW_W, VIEW_H);
+    const lights = [];
+    const light = (wx, wy, rad, a) => {
       const sx = wx - camX, sy = wy - camY;
       if (sx < -rad || sy < -rad || sx > VIEW_W + rad || sy > VIEW_H + rad) return;
-      const gr = c.createRadialGradient(sx, sy, 0, sx, sy, rad);
-      gr.addColorStop(0, `rgba(255, 190, 90, ${a})`); gr.addColorStop(1, 'rgba(255, 190, 90, 0)');
-      c.fillStyle = gr; c.fillRect(sx - rad, sy - rad, rad * 2, rad * 2);
+      lights.push([sx, sy, rad, a]);
     };
     for (const o of zone.objects) {
-      if (o.type === 'building' || o.type === 'house') { if (electrified || o.style === 'isba') glow((o.x + o.w / 2) * TILE, (o.y + o.h) * TILE - 10, electrified ? 50 : 30, dark * 0.5); }
-      if (o.type === 'stove') glow((o.x + 1.5) * TILE, (o.y + 2.5) * TILE, 60, dark * 0.9);
+      if (o.type === 'building' || o.type === 'house') { if (electrified || o.style === 'isba') light((o.x + o.w / 2) * TILE, (o.y + o.h) * TILE - 10, electrified ? 64 : 44, 0.75); }
+      if (o.type === 'stove') light((o.x + 1.5) * TILE, (o.y + 2.5) * TILE, 80, 0.9);
     }
-    if (zone.indoor) glow(p.x * TILE, (p.y - 1) * TILE, 70, dark * 0.4);
+    // the chairman carries a lantern after dark
+    light(p.x * TILE, (p.y - 0.8) * TILE, zone.indoor ? 90 : 58, zone.indoor ? 0.6 : 0.8);
+    lc.globalCompositeOperation = 'destination-out';
+    for (const [sx, sy, rad, a] of lights) {
+      const gr = lc.createRadialGradient(sx, sy, 0, sx, sy, rad);
+      gr.addColorStop(0, `rgba(0,0,0,${a})`); gr.addColorStop(0.55, `rgba(0,0,0,${a * 0.6})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      lc.fillStyle = gr; lc.fillRect(sx - rad, sy - rad, rad * 2, rad * 2);
+    }
+    c.drawImage(r.light, 0, 0);
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    for (const [sx, sy, rad, a] of lights) {
+      const gr = c.createRadialGradient(sx, sy, 0, sx, sy, rad * 0.8);
+      gr.addColorStop(0, `rgba(255, 170, 70, ${0.22 * a * dark})`); gr.addColorStop(1, 'rgba(255, 170, 70, 0)');
+      c.fillStyle = gr; c.fillRect(sx - rad, sy - rad, rad * 2, rad * 2);
+    }
     c.restore();
   }
 
@@ -214,19 +234,48 @@ export function render(r, sim, g) {
 
   // 8. zone transition fade
   if (sim.fade > 0) { c.save(); c.globalAlpha = sim.fade; c.fillStyle = '#0c0a09'; c.fillRect(0, 0, VIEW_W, VIEW_H); c.restore(); }
+
+  // 9. sharp text layer
+  drawTexts(r, camX, camY, 1 - sim.fade);
 }
 
-function tag(c, x, y, text, fg, bg, border = '#d4af37') {
-  c.save();
-  c.font = 'bold 7px "JetBrains Mono", monospace';
-  c.textAlign = 'center'; c.textBaseline = 'middle';
-  const w = Math.ceil(c.measureText(text).width) + 8;
-  const lx = Math.round(x - w / 2), ly = Math.round(y - 5);
-  c.fillStyle = bg; c.globalAlpha = 0.92; c.fillRect(lx, ly, w, 10); c.globalAlpha = 1;
-  c.fillStyle = border; c.fillRect(lx, ly, w, 1); c.fillRect(lx, ly + 9, w, 1);
-  c.fillRect(lx, ly, 1, 10); c.fillRect(lx + w - 1, ly, 1, 10);
-  c.fillStyle = fg; c.fillText(text, Math.round(x), ly + 5.5);
-  c.restore();
+// Draw queued world text at native resolution on the overlay canvas, matching the
+// letterboxed position of the game canvas underneath it.
+function drawTexts(r, camX, camY, fadeAlpha) {
+  const { tc, textCanvas: el, texts } = r;
+  r.texts = [];
+  if (!tc) return;
+  const dpr = window.devicePixelRatio || 1;
+  const cw = el.clientWidth, ch = el.clientHeight;
+  const bw = Math.round(cw * dpr), bh = Math.round(ch * dpr);
+  if (el.width !== bw || el.height !== bh) { el.width = bw; el.height = bh; r.textDirty = true; }
+  if (!texts.length && !r.textDirty) return;
+  tc.setTransform(1, 0, 0, 1, 0, 0);
+  tc.clearRect(0, 0, bw, bh);
+  r.textDirty = texts.length > 0;
+  if (!texts.length) return;
+  const scale = Math.min(cw / VIEW_W, ch / VIEW_H);
+  const offX = (cw - VIEW_W * scale) / 2, offY = (ch - VIEW_H * scale) / 2;
+  tc.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // text grows with the view but stays in a readable band
+  const fs = Math.max(11, Math.min(16, scale * 4.6));
+  tc.font = `700 ${fs}px "JetBrains Mono", ui-monospace, monospace`;
+  tc.textAlign = 'center'; tc.textBaseline = 'middle';
+  for (const t of texts) {
+    const sx = Math.round(offX + (t.x - camX) * scale), sy = Math.round(offY + (t.y - camY) * scale);
+    tc.globalAlpha = (t.alpha ?? 1) * fadeAlpha;
+    if (t.kind === 'tag') {
+      const w = Math.ceil(tc.measureText(t.text).width + fs * 1.1), h = Math.round(fs * 1.6);
+      const lx = Math.round(sx - w / 2), ly = Math.round(sy - h / 2);
+      tc.fillStyle = t.bg; tc.globalAlpha *= 0.92; tc.fillRect(lx, ly, w, h); tc.globalAlpha = (t.alpha ?? 1) * fadeAlpha;
+      tc.strokeStyle = t.border; tc.lineWidth = 1.5; tc.strokeRect(lx + 0.75, ly + 0.75, w - 1.5, h - 1.5);
+      tc.fillStyle = t.fg; tc.fillText(t.text, sx, ly + h / 2 + 1);
+    } else {
+      tc.lineJoin = 'round'; tc.lineWidth = 3; tc.strokeStyle = 'rgba(0,0,0,0.85)';
+      tc.strokeText(t.text, sx, sy); tc.fillStyle = t.fg; tc.fillText(t.text, sx, sy);
+    }
+  }
+  tc.globalAlpha = 1;
 }
 
 function reticle(c, x, y, col, t) {

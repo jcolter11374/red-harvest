@@ -16,7 +16,8 @@ export function createSim(g) {
     swing: null,                 // { tool, t, dur, dir }
     floaters: [], particles: [],
     hover: null,                 // { tx, ty } tile under pointer
-    pointer: { x: 0, y: 0, inside: false, down: false, lastTile: null, lastMove: 0 },
+    pointer: { x: 0, y: 0, inside: false, down: false, lastTile: null, lastMove: 0, drag: false, path: [], lastHover: null },
+    approach: null,              // { tx, ty, act, fromDrag, best, stuck }: walk to a tile, then act on it
     portalCooldown: PORTAL_COOLDOWN,
     actors: {},                  // npc/animal wander positions
     paused: false,
@@ -114,6 +115,7 @@ function usePortal(sim, g, portal, hooks) {
   sim.portalCooldown = PORTAL_COOLDOWN;
   sim.fade = 1;
   sim.swing = null;
+  sim.approach = null;
   snapCamera(sim, g);
   sfx('door');
   hooks.notify(true);
@@ -350,8 +352,10 @@ export function step(sim, g, dt, input, hooks) {
     if (Math.floor(g.time.minute / 10) !== before) hooks.notify();
   }
 
-  // movement
-  const v = moveVector(input.keys);
+  // movement: keys or joystick first; otherwise walk toward a clicked or dragged-to tile
+  let v = moveVector(input.keys, input.stick);
+  if (v.x || v.y) { sim.approach = null; sim.pointer.path = []; }
+  else if (sim.approach) v = approachStep(sim, g, dt, hooks);
   const sprinting = (input.keys.has('ShiftLeft') || input.keys.has('ShiftRight')) !== !!g.sprintToggle;
   let speed = p.onTractor ? TRACTOR : sprinting && p.energy > 5 ? SPRINT : WALK;
   if (p.speedBuff > 0) speed *= 1.2;
@@ -386,12 +390,29 @@ export function step(sim, g, dt, input, hooks) {
   // camera moved since the last pointer event, so re-project the pointer every frame
   if (sim.pointer.inside) updateHover(sim);
 
-  // click-and-drag farming
-  if (sim.pointer.down && sim.hover) {
-    const key = `${sim.hover.tx},${sim.hover.ty}`;
-    if (key !== sim.pointer.lastTile && sim.actionLock <= 0) {
-      if (interact(sim, g, sim.hover.tx, sim.hover.ty, hooks, { fromDrag: true })) sim.pointer.lastTile = key;
+  // click-and-drag farming: tiles in reach are worked at once; past reach, the
+  // chairman walks along the row after the pointer
+  // Every tile the pointer crosses is queued, so a fast sweep still works the whole row.
+  const ptr = sim.pointer;
+  if (ptr.down && sim.hover) {
+    const { tx, ty } = sim.hover;
+    const prev = ptr.lastHover;
+    if (!prev || prev.tx !== tx || prev.ty !== ty) {
+      for (const t of tileLine(prev || sim.hover, sim.hover)) if (!ptr.path.some(q => q.tx === t.tx && q.ty === t.ty)) ptr.path.push(t);
+      ptr.lastHover = { tx, ty };
     }
+  }
+  while (ptr.path.length && sim.actionLock <= 0) {
+    const { tx, ty } = ptr.path[0];
+    const key = `${tx},${ty}`;
+    if (key === ptr.lastTile) { ptr.path.shift(); continue; }
+    if (interact(sim, g, tx, ty, hooks, { fromDrag: true })) { ptr.lastTile = key; ptr.path.shift(); sim.approach = null; break; }
+    const c = contextAt(sim, g, tx, ty);
+    if (ptr.drag && c?.drag && c.ok && !inReach(g, tx, ty)) {
+      if (sim.approach?.tx !== tx || sim.approach?.ty !== ty) sim.approach = newApproach(g, tx, ty, true, true);
+      if (sim.approach) break;
+    }
+    ptr.path.shift(); // nothing to do on this tile
   }
 
   // wandering NPCs and animals
@@ -448,4 +469,86 @@ export function setPointer(sim, cx, cy, inside) {
 function updateHover(sim) {
   const wx = sim.pointer.x + Math.round(sim.cam.x), wy = sim.pointer.y + Math.round(sim.cam.y);
   sim.hover = { tx: Math.floor(wx / TILE), ty: Math.floor(wy / TILE) };
+}
+
+// ---------- pointer actions and walk-to ----------
+function newApproach(g, tx, ty, act, fromDrag = false) {
+  const route = findRoute(g, tx, ty, act);
+  return route && { tx, ty, act, fromDrag, route, best: Infinity, stuck: 0 };
+}
+
+// Breadth-first search over the zone's tiles (rocks, fences and walls block) to the
+// nearest tile from which the target is in reach, or to the target itself when just
+// walking. Returns waypoints in tile units, or null if there's no way there.
+function findRoute(g, tx, ty, act) {
+  const zone = zoneOf(g), p = g.player;
+  const W = zone.w, H = zone.h;
+  const sx = Math.floor(p.x), sy = Math.floor(p.y - 0.1);
+  const r = p.onTractor ? REACH + 0.8 : REACH;
+  const goal = (x, y) => act ? Math.hypot(tx + 0.5 - (x + 0.5), ty + 0.5 - (y + 0.2)) <= r - 0.15 : x === tx && y === ty;
+  const free = (x, y) => !solidAt(g, zone, x, y);
+  if (!act && !free(tx, ty)) return null;
+  const prev = new Int32Array(W * H).fill(-2);
+  const q = [sy * W + sx]; prev[sy * W + sx] = -1;
+  let found = -1;
+  for (let i = 0; i < q.length && i < 4000; i++) {
+    const cur = q[i], x = cur % W, y = (cur / W) | 0;
+    if (goal(x, y)) { found = cur; break; }
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const nx = x + dx, ny = y + dy, n = ny * W + nx;
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H || prev[n] !== -2 || !free(nx, ny)) continue;
+      if (dx && dy && (!free(x + dx, y) || !free(x, y + dy))) continue; // no squeezing past corners
+      prev[n] = cur; q.push(n);
+    }
+  }
+  if (found < 0) return null;
+  const route = [];
+  for (let c = found; c !== -1 && c !== sy * W + sx; c = prev[c]) route.unshift({ x: (c % W) + 0.5, y: ((c / W) | 0) + 0.6 });
+  return route;
+}
+
+// A click or tap on tile (tx,ty): act on it if it's in reach, otherwise walk over and
+// act on arrival. A tap on open ground just walks there.
+export function pointerAct(sim, g, tx, ty, hooks) {
+  const c = contextAt(sim, g, tx, ty);
+  sim.pointer.drag = !!c?.drag;
+  if (inReach(g, tx, ty) && c && !c.info) { sim.approach = null; return interact(sim, g, tx, ty, hooks); }
+  const zone = zoneOf(g);
+  if (tx < 0 || ty < 0 || tx >= zone.w || ty >= zone.h) return false;
+  sim.approach = newApproach(g, tx, ty, !!c && !c.info);
+  if (!sim.approach && c && !c.info) floatText(sim, g.player.x, g.player.y - 1.6, "Can't get there", '#e67e22');
+  return !!sim.approach;
+}
+
+// Tiles on a straight line between two tiles, excluding the start.
+function tileLine(a, b) {
+  const out = [], n = Math.max(Math.abs(b.tx - a.tx), Math.abs(b.ty - a.ty));
+  for (let i = 1; i <= n; i++) out.push({ tx: Math.round(a.tx + ((b.tx - a.tx) * i) / n), ty: Math.round(a.ty + ((b.ty - a.ty) * i) / n) });
+  return n ? out : [{ tx: b.tx, ty: b.ty }];
+}
+
+function approachStep(sim, g, dt, hooks) {
+  const ap = sim.approach, p = g.player;
+  if (ap.act && inReach(g, ap.tx, ap.ty)) {
+    sim.approach = null;
+    // a dragged row is worked by the queue in step(); a single click acts here
+    if (!ap.fromDrag) { sim.actionLock = 0; interact(sim, g, ap.tx, ap.ty, hooks); }
+    return { x: 0, y: 0 };
+  }
+  // follow the route's waypoints; actions stop as soon as they're in reach
+  while (ap.route.length > 1 && Math.hypot(ap.route[0].x - p.x, ap.route[0].y - p.y) < 0.3) { ap.route.shift(); ap.best = Infinity; }
+  const wp = ap.route[0];
+  if (!wp) { sim.approach = null; return { x: 0, y: 0 }; }
+  const dx = wp.x - p.x, dy = wp.y - p.y, d = Math.hypot(dx, dy);
+  if (ap.route.length === 1 && d < 0.12) { sim.approach = null; return { x: 0, y: 0 }; }
+  // give up if we stop closing the distance (a fence or wall in the way)
+  if (d < ap.best - 0.04) { ap.best = d; ap.stuck = 0; }
+  else if ((ap.stuck += dt) > 0.5) {
+    sim.approach = null;
+    if (ap.fromDrag) sim.pointer.path = sim.pointer.path.filter(q => q.tx !== ap.tx || q.ty !== ap.ty);
+    if (ap.act && !ap.fromDrag) floatText(sim, p.x, p.y - 1.6, "Can't reach", '#e67e22');
+    return { x: 0, y: 0 };
+  }
+  const slow = ap.route.length === 1 && d < 0.5 ? Math.max(0.3, d / 0.5) : 1;
+  return { x: (dx / d) * slow, y: (dy / d) * slow };
 }

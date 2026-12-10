@@ -250,7 +250,14 @@ export function drawCrop(c, s, tx, ty, t, season) {
   const def = CROPS[crop.type];
   const stage = crop.ready ? 3 : crop.age === 0 ? 0 : crop.age < def.days / 2 ? 1 : 2;
   const sway = Math.round(Math.sin(t * 2 + tx * 0.9 + ty * 0.4) * (stage >= 2 ? 1 : 0));
-  if (stage === 0) { R(c, x - 3, y - 4, 1, 1, '#c9a66b'); R(c, x + 1, y - 6, 1, 1, '#c9a66b'); R(c, x, y - 2, 1, 1, '#c9a66b'); return; }
+  if (stage === 0) {
+    // freshly sown: a raked-up mound with pale seed husks and a first green tip
+    R(c, x - 5, y - 4, 10, 3, '#5a3f2a'); R(c, x - 4, y - 5, 8, 1, '#6e5036'); R(c, x - 5, y - 1, 10, 1, '#140e0a');
+    R(c, x - 3, y - 4, 2, 1, '#f0dca0'); R(c, x + 1, y - 3, 2, 1, '#f0dca0'); R(c, x - 1, y - 5, 2, 1, '#e6cf8e');
+    R(c, x + 3, y - 5, 1, 1, '#f0dca0');
+    R(c, x, y - 7, 1, 2, '#7fc23a'); R(c, x + 1, y - 8, 1, 1, '#9ad44a');
+    return;
+  }
   if (stage === 1) { R(c, x - 1, y - 5, 2, 4, def.leaf); R(c, x - 3, y - 6, 2, 2, def.leaf); R(c, x + 1, y - 7, 2, 2, def.leaf); return; }
   const grain = ['wheat', 'rye', 'barley'].includes(crop.type);
   if (grain) {
