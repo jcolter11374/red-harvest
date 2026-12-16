@@ -4,6 +4,7 @@ const TYPING = el => el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' 
 export function createInput() {
   const keys = new Set();
   const pressed = [];
+  const stick = { x: 0, y: 0 };          // analog vector from the on-screen joystick
   const down = e => {
     if (TYPING(e.target)) {
       if (e.code !== 'Escape') return;   // Esc still closes dialogs while typing
@@ -14,7 +15,7 @@ export function createInput() {
     if (!e.repeat) pressed.push(e.code);
   };
   const up = e => { keys.delete(e.code); };
-  const clear = () => { keys.clear(); pressed.length = 0; };
+  const clear = () => { keys.clear(); pressed.length = 0; stick.x = 0; stick.y = 0; };
   const vis = () => { if (document.hidden) clear(); };
   window.addEventListener('keydown', down);
   window.addEventListener('keyup', up);
@@ -22,6 +23,8 @@ export function createInput() {
   document.addEventListener('visibilitychange', vis);
   return {
     keys,
+    stick,
+    press(code) { pressed.push(code); },   // on-screen buttons feed the same queue as the keyboard
     takePressed() { return pressed.splice(0, pressed.length); },
     clear,
     dispose() {
@@ -33,7 +36,12 @@ export function createInput() {
   };
 }
 
-export function moveVector(keys) {
+export function moveVector(keys, stick) {
+  if (stick && Math.hypot(stick.x, stick.y) > 0.2) {
+    const m = Math.min(1, Math.hypot(stick.x, stick.y));
+    const a = Math.atan2(stick.y, stick.x);
+    return { x: Math.cos(a) * m, y: Math.sin(a) * m };
+  }
   let x = 0, y = 0;
   if (keys.has('KeyA') || keys.has('ArrowLeft')) x -= 1;
   if (keys.has('KeyD') || keys.has('ArrowRight')) x += 1;
