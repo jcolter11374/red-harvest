@@ -7,13 +7,14 @@ import { createRenderer, render } from './engine/render.js';
 import { sfx, setMuted } from './engine/audio.js';
 import { newGame, loadGame, saveGame, clearSave } from './game/state.js';
 import { endDay } from './game/actions.js';
+import { queueHistory } from './game/history.js';
 import { HOTBAR_SIZE } from './game/data.js';
 import HUD from './ui/HUD.jsx';
 import Modals from './ui/Modals.jsx';
 import TouchControls from './ui/TouchControls.jsx';
 
 const FILTERS = ['crisp', 'film', 'crt'];
-const MODAL_KEYS = { KeyI: 'backpack', KeyG: 'gosplan', KeyH: 'handbook', KeyM: 'map' };
+const MODAL_KEYS = { KeyI: 'backpack', KeyG: 'gosplan', KeyH: 'handbook', KeyM: 'map', KeyN: 'newspaper' };
 
 // Fade a HUD plaque while the chairman walks underneath it, so it never hides him or
 // the building he's heading for.
@@ -33,7 +34,7 @@ export default function App() {
   const canvasRef = useRef(null);
   const textRef = useRef(null);
   const gameRef = useRef(null);
-  if (!gameRef.current) gameRef.current = loadGame() || newGame();
+  if (!gameRef.current) { gameRef.current = loadGame() || newGame(); queueHistory(gameRef.current); }
   const simRef = useRef(null);
   const inputRef = useRef(null);
   const modalRef = useRef(null);
@@ -65,6 +66,7 @@ export default function App() {
   const sleep = useCallback((passedOut = false) => {
     const g = gameRef.current;
     const summary = endDay(g, { passedOut });
+    summary.history = queueHistory(g); // the morning paper
     saveGame(g);
     sfx('sleep');
     if (simRef.current) { snapCamera(simRef.current, g); simRef.current.fade = 1; }

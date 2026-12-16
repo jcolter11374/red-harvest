@@ -48,6 +48,7 @@ export function newGame() {
     npcs: Object.fromEntries(Object.keys(NPCS).map(id => [id, { friendship: 0, talkedToday: false, giftedToday: false, banterDay: 0 }])),
     telegrams: [{ id: 't0', day: 'Spring 1', text: 'TO CHAIRMAN KOLKHOZ DAWN OF OCTOBER STOP SPRING SOWING QUOTA 35 POODS STOP DELIVER TO STATE WAGON BY DAY 14 STOP THREE FAILED PLANS AND YOU WILL BE REPLACED STOP THE VILLAGE EATS FROM YOUR GRANARY STOP THE PLAN IS LAW STOP', read: false }],
     lastTelegramDay: 0,
+    history: { received: [], read: [], choices: {}, outcomes: {}, skipped: [] }, // see game/history.js
     visualFilter: 'crisp',
     sprintToggle: false,
     stats: { daysPlayed: 1, hungerDaysTotal: 0, seasonsFailed: 0, cropsLostToCrows: 0, requisitioned: 0 },
