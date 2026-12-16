@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ITEMS, NPCS, RECIPES, RESOLUTIONS, SHOP_STOCK, CROPS, SEASON_LABEL, RATION_PER_DAY, BRIGADE_COST, MAX_STRIKES, PROCUREMENT_PER_POOD, HUNGER_EXODUS_DAYS } from '../game/data.js';
+import { ITEMS, NPCS, RECIPES, RESOLUTIONS, SHOP_STOCK, CROPS, SEASON_LABEL, RATION_PER_DAY, BRIGADE_COST, MAX_STRIKES, PROCUREMENT_PER_POOD, HUNGER_EXODUS_DAYS, SKILLS, SKILL_XP, FRIEND_GIFT_AT } from '../game/data.js';
 import { ZONES } from '../game/maps.js';
 import * as A from '../game/actions.js';
 import { drawCharacter } from '../engine/sprites.js';
-import { greeting, availableTopics, topicLine, lockedTopicCount, todaysBanter, answerBanter, GIFT_LINES, composeTelegram } from '../game/dialogue.js';
+import { greeting, availableTopics, topicLine, lockedTopicCount, todaysBanter, answerBanter, GIFT_LINES, FRIEND_GIFT_LINES, composeTelegram } from '../game/dialogue.js';
 import ItemIcon from './ItemIcon.jsx';
 import MapCanvas from './MapCanvas.jsx';
 import { HISTORY_NOTES, ALWAYS_NOTES, FURTHER_READING, historyEvent, chooseHistory, markRead, ensureHistory } from '../game/history.js';
@@ -33,7 +33,7 @@ function Portrait({ npcId }) {
     c.imageSmoothingEnabled = false;
     c.clearRect(0, 0, 24, 30);
     const n = NPCS[npcId];
-    drawCharacter(c, 12, 29, { ...n, facing: 'down', moving: false, phase: 0, beard: npcId === 'pyotr' || npcId === 'vasily' });
+    drawCharacter(c, 12, 29, { ...n, facing: 'down', moving: false, phase: 0, });
   }, [npcId]);
   return <canvas ref={ref} width={24} height={30} className="portrait" />;
 }
@@ -49,8 +49,16 @@ function Dialogue({ ui, npcId, close }) {
   useEffect(() => {
     A.talk(g, npcId);
     if (banter) setLines(ls => [...ls, { who: npcId, text: banter.q }]);
+    giftCheck();
     ui.notify(true);
   }, []); // eslint-disable-line
+  // a villager who has just become a close friend gives their one-time gift
+  const giftCheck = () => {
+    if (!A.friendGift(g, npcId)) return;
+    const [line, note] = FRIEND_GIFT_LINES[npcId];
+    setLines(ls => [...ls, { who: npcId, text: line }, { who: 'note', text: note }]);
+    ui.sfx('fanfare'); ui.toast(note);
+  };
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [lines]);
   const say = (...ls) => setLines(prev => [...prev, ...ls]);
   const askTopic = t => { setAsked(a => [...a, t.id]); say({ who: 'you', text: t.label }, { who: npcId, text: topicLine(g, npcId, t.id) }); };
@@ -58,7 +66,7 @@ function Dialogue({ ui, npcId, close }) {
     const res = answerBanter(g, npcId, i);
     say({ who: 'you', text: banter.a[i][0] }, { who: npcId, text: res.reply });
     if (res.df > 0) ui.sfx('pet'); else if (res.df < 0) ui.sfx('deny');
-    setBanter(null); ui.notify(true);
+    setBanter(null); giftCheck(); ui.notify(true);
   };
   const sel = A.selectedItem(g);
   const giveLabel = sel && ITEMS[sel.id].kind !== 'tool' ? `Give ${ITEMS[sel.id].name}` : 'Give (select an item first)';
@@ -70,7 +78,7 @@ function Dialogue({ ui, npcId, close }) {
       <div className="dialogue">
         <Portrait npcId={npcId} />
         <div className="dlg-log">
-          {lines.map((l, i) => <p key={i} className={l.who === 'you' ? 'you' : 'npc'}><b>{l.who === 'you' ? 'Chairman' : n.short}:</b> {l.text}</p>)}
+          {lines.map((l, i) => l.who === 'note' ? <p key={i} className="gift-note">★ {l.text}</p> : <p key={i} className={l.who === 'you' ? 'you' : 'npc'}><b>{l.who === 'you' ? 'Chairman' : n.short}:</b> {l.text}</p>)}
           <div ref={endRef} />
         </div>
       </div>
@@ -83,11 +91,12 @@ function Dialogue({ ui, npcId, close }) {
           {topics.map(t => <button key={t.id} className={asked.includes(t.id) ? 'seen' : ''} onClick={() => askTopic(t)}>{t.label}</button>)}
           <button onClick={() => {
             const id = sel?.id; const r = A.gift(g, npcId, id); ui.feedback(r);
-            if (r.ok) say({ who: 'you', text: `(You give ${ITEMS[id].name}.)` }, { who: npcId, text: GIFT_LINES[NPCS[npcId].likes.includes(id) ? 'loved' : 'liked'][npcId] });
+            if (r.ok) { say({ who: 'you', text: `(You give ${ITEMS[id].name}.)` }, { who: npcId, text: GIFT_LINES[NPCS[npcId].likes.includes(id) ? 'loved' : 'liked'][npcId] }); giftCheck(); }
           }}>{giveLabel}</button>
         </div>
       )}
       {locked > 0 && <div className="tiny dim">{locked} more topic{locked > 1 ? 's' : ''} unlock as your friendship grows.</div>}
+      {!g.unlocks.gifts.includes(npcId) && <div className="tiny dim">At {FRIEND_GIFT_AT} hearts {n.short} will have something for you.</div>}
     </Frame>
   );
 }
@@ -132,6 +141,9 @@ function Crafting({ ui, station, close }) {
     <Frame title={station === 'stove' ? 'Russian Stove · Печь' : 'MTS Workbench · Верстак'} sub={station === 'stove' ? 'Hearty food restores energy' : 'Gear and tractor parts'} onClose={close}>
       <div className="grid-list">
         {RECIPES[station].map(r => {
+          if (r.locked && !g.unlocks.gifts.includes(r.locked)) return (
+            <div key={r.id} className="row dim"><ItemIcon id={r.makes} /><span className="grow"><b>{ITEMS[r.makes].name}</b><br /><span className="tiny">Not yet known. Become friends with {NPCS[r.locked].short} ({FRIEND_GIFT_AT} ♥).</span></span></div>
+          );
           const can = Object.entries(r.needs).every(([id, n]) => A.countItem(g, id) >= n);
           return (
             <div key={r.id} className={`row ${can ? '' : 'dim'}`}>
@@ -300,8 +312,11 @@ function Backpack({ ui, close }) {
     if (prev) g.backpack.push(prev);
     ui.notify(true);
   };
+  const [tab, setTab] = useState('items');
   return (
     <Frame title="Backpack · Рюкзак" sub={`Selected belt slot: ${(g.player.selected + 1) % 10}`} onClose={close} wide>
+      <div className="tabs"><button className={tab === 'items' ? 'on' : ''} onClick={() => setTab('items')}>Items</button><button className={tab === 'skills' ? 'on' : ''} onClick={() => setTab('skills')}>Chairman · Skills</button></div>
+      {tab === 'skills' ? <Skills g={g} /> : <>
       <div className="grid-list">
         {items.map(([id, qty]) => {
           const inBelt = g.hotbar.some(s => s && s.id === id);
@@ -314,6 +329,65 @@ function Backpack({ ui, close }) {
         })}
       </div>
       <p className="tiny dim">Tip: select a belt slot (1-0) first, then “To belt slot” swaps that item in.</p>
+      </>}
+    </Frame>
+  );
+}
+
+function Skills({ g }) {
+  return (
+    <div className="skills">
+      {Object.entries(SKILLS).map(([id, sk]) => {
+        const lvl = A.skillLevel(g, id), xp = g.skills[id] || 0;
+        const next = SKILL_XP[lvl], prev = SKILL_XP[lvl - 1];
+        const pct = next ? Math.round(((xp - prev) / (next - prev)) * 100) : 100;
+        return (
+          <section key={id}>
+            <h3>{sk.name} <span className="dim">· {sk.ru}</span> <span className="gold mono">Lv {lvl}</span></h3>
+            <div className="quota-big small"><span style={{ width: `${pct}%` }} /></div>
+            <ul>{sk.perks.map((p, i) => <li key={i} className={lvl >= i + 2 ? 'green' : 'dim'}>Lv {i + 2}: {p}</li>)}</ul>
+          </section>
+        );
+      })}
+      <p className="tiny dim">Skills grow as you work: farming from tilling, sowing and harvesting; husbandry from the herd and the hives; fishing on the Volga; foraging in the forest and on the steppe. An hour at the reading hut's shelves helps too.</p>
+      <h3>Friends · Друзья</h3>
+      <ul className="tiny">{Object.entries(NPCS).map(([id, n]) => <li key={id}>{n.name}: {'♥'.repeat(Math.floor(g.npcs[id].friendship))}{'♡'.repeat(10 - Math.floor(g.npcs[id].friendship))}{g.unlocks.gifts.includes(id) ? ' ★' : ''}</li>)}</ul>
+    </div>
+  );
+}
+
+// ---------------- requests board (selsoviet) ----------------
+function Board({ ui, close }) {
+  const { g } = ui;
+  return (
+    <Frame title="Requests Board · Доска объявлений" sub={`${g.requestLog.done} fulfilled · ${g.requestLog.failed} let down`} onClose={close} wide>
+      {g.requests.length ? <div className="grid-list">{g.requests.map(r => {
+        const have = A.countItem(g, r.item), left = r.due - g.dayIndex;
+        return (
+          <div key={r.id} className={`row ${have >= r.qty ? '' : 'dim'}`}>
+            <ItemIcon id={r.item} />
+            <span className="grow"><b>{NPCS[r.npc].short}</b>: {r.qty} × {ITEMS[r.item].name} <span className="tiny">({have}/{r.qty})</span><br />
+              <span className={`tiny ${left <= 1 ? 'warn' : ''}`}>{left <= 0 ? 'Due today' : `${left + 1} days left`} · {r.reward} ₽, +1 ♥, +2 solidarity</span></span>
+            <button disabled={have < r.qty} onClick={() => ui.feedback(A.fulfilRequest(g, r.id))}>Hand over</button>
+          </div>
+        );
+      })}</div> : <p className="dim">The board is empty. Villagers pin up what they need most mornings.</p>}
+      <p className="tiny dim">A request left to expire costs 2 solidarity and a heart with whoever asked.</p>
+    </Frame>
+  );
+}
+
+// ---------------- reading hut shelves ----------------
+function Study({ ui, close }) {
+  const { g } = ui;
+  const done = g.unlocks.studiedDay === g.dayIndex;
+  const PAMPHLETS = { farming: 'Pryanishnikov on crop rotation and green manure', husbandry: 'The Kolkhoz Dairy Herd: a handbook for milkmaids', fishing: 'Fish of the Lower Volga (Astrakhan, 1927)', foraging: 'Plants of the Saratov Steppe, with drawings' };
+  return (
+    <Frame title="Pamphlets and primers" sub={done ? 'You have read enough for today' : 'One hour and 10 energy. Once a day.'} onClose={close}>
+      <div className="grid-list">{Object.entries(PAMPHLETS).map(([id, t]) => (
+        <div key={id} className={`row ${done ? 'dim' : ''}`}><span className="grow"><b>{SKILLS[id].name}</b> <span className="gold mono">Lv {A.skillLevel(g, id)}</span><br /><span className="tiny">{t}</span></span>
+          <button disabled={done} onClick={() => { ui.feedback(A.study(g, id)); close(); }}>Read</button></div>
+      ))}</div>
     </Frame>
   );
 }
@@ -337,6 +411,7 @@ function Summary({ ui, data, close }) {
         <li>{data.grown} plot{data.grown === 1 ? '' : 's'} grew overnight</li>
         {data.crows > 0 && <li className="warn">Crows ate {data.crows} young crop{data.crows > 1 ? 's' : ''}. A scarecrow protects plots within 4 tiles.</li>}
         {data.products > 0 && <li>{data.products} animals have milk or eggs ready</li>}
+        {data.stunted > 0 && <li className="warn">{data.stunted} plot{data.stunted > 1 ? 's' : ''} on exhausted soil did not grow. Rotate crops, sow peas or spread manure.</li>}
         {data.withered > 0 && <li className="warn">{data.withered} out-of-season crops withered</li>}
         {data.hunger ? <li className="warn">The granary is empty. The village went to bed hungry ({data.hunger} night{data.hunger > 1 ? 's' : ''} running). −4 solidarity.</li>
           : <li>The village ate {RATION_PER_DAY} rations · {g.kolkhoz.granary} left</li>}
@@ -454,7 +529,15 @@ function Handbook({ ui, close }) {
           <li>Deliver harvests to the red State Wagon. Fulfil the seasonal quota by day 14.</li>
           <li>Fill the barn troughs (one hay or fiber per animal); collect milk and eggs the next morning. Pet animals daily for double yields.</li>
           <li>Sleep in the Isba bed before midnight or you will collapse.</li>
-          <li>Talk to villagers daily. Answer their questions well and give gifts they like to unlock personal stories.</li>
+          <li>Talk to villagers daily. Answer their questions well and give gifts they like to unlock personal stories. At {FRIEND_GIFT_AT} hearts each villager gives you something special.</li>
+        </ul></section>
+        <section><h3>Soil, skills and the village</h3><ul>
+          <li>Each plot's soil is exhausted, poor, good or rich (hover it). Sowing the same crop twice wears it down; rotate crops instead. Exhausted soil grows only half the time.</li>
+          <li>Peas put goodness back when harvested. Fed cows leave manure on the barn heap; spread it on a plot for +1.</li>
+          <li>Farming, husbandry, fishing and foraging level up as you work (Backpack › Skills). Read for an hour at the reading hut to learn faster.</li>
+          <li>Villagers pin requests on the Selsoviet board. Fill them for rubles, hearts and solidarity before they expire.</li>
+          <li>South of the village lies the steppe: mow hay with the sickle, pick tulips, thyme and rosehips, and dig the kurgan with a pickaxe. Ilya the beekeeper lives there.</li>
+          <li>Beehives go on the field and fill with honey every few days, twice as fast beside blooming sunflower or buckwheat.</li>
         </ul></section>
         <button className="danger" onClick={() => { if (window.confirm('Erase your save and start over?')) ui.newGame(); }}>Start a new game</button>
       </div>}
@@ -479,6 +562,8 @@ export default function Modals({ modal, ui }) {
     case 'sleep': return <Sleep ui={ui} close={close} />;
     case 'summary': return <Summary ui={ui} data={data} close={close} />;
     case 'map': return <MapView ui={ui} close={close} />;
+    case 'board': return <Board ui={ui} close={close} />;
+    case 'study': return <Study ui={ui} close={close} />;
     case 'newspaper': return <Newspaper ui={ui} close={close} focus={data?.focus} />;
     case 'handbook': return <Handbook ui={ui} close={close} />;
     default: return null;

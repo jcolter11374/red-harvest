@@ -3,7 +3,7 @@ import { ZONES } from '../game/maps.js';
 import { ITEMS, NPCS, CROPS, TOOLS_FOR_DEBRIS } from '../game/data.js';
 import * as A from '../game/actions.js';
 import { TILE, VIEW_W, VIEW_H, REACH, MIN_PER_SEC, WALK, SPRINT, TRACTOR, PORTAL_COOLDOWN } from './constants.js';
-import { TRACTOR_WEAR } from '../game/data.js';
+import { TRACTOR_WEAR, FERTILITY_LABEL, START_FERTILITY } from '../game/data.js';
 import { moveVector } from './input.js';
 import { sfx } from './audio.js';
 
@@ -45,7 +45,7 @@ function solidAt(g, zone, tx, ty) {
   if (zone.solid[ty][tx]) return true;
   if (zone.id === 'farm') {
     const d = g.debris[`${tx},${ty}`];
-    if (d === 'rock' || d === 'stump' || d === 'scarecrow') return true;
+    if (d === 'rock' || d === 'stump' || d === 'scarecrow' || d === 'hive') return true;
   }
   return false;
 }
@@ -154,6 +154,7 @@ function treeAt(zone, tx, ty) {
 const OBJECT_ACTIONS = {
   sleep: 'Sleep', cook: 'Cook', craft: 'Craft', shop: 'Shop', assembly: 'Assembly',
   deliver: 'Deliver', granary: 'Granary', gosplan: 'Telegraph', refill: 'Refill can', feed: 'Fill troughs', backpack: 'Backpack',
+  manure: 'Fork up manure', board: 'Requests board', study: 'Read for an hour', kurgan: 'Dig at the kurgan', ilyahive: "Ilya's hives",
 };
 
 // Returns { label, ok, run(sim,g,hooks) } describing what a click on tile (tx,ty) would do.
@@ -186,7 +187,10 @@ export function contextAt(sim, g, tx, ty) {
     const label = OBJECT_ACTIONS[obj.interact];
     if (obj.interact === 'refill') return { label, ok: tool === 'can', act: () => A.refill(g) };
     if (obj.interact === 'feed') return { label, ok: true, act: () => A.feedAnimals(g) };
-    const modal = { sleep: 'sleep', cook: 'stove', craft: 'workbench', shop: 'shop', assembly: 'assembly', deliver: 'deliver', granary: 'granary', gosplan: 'gosplan', backpack: 'backpack' }[obj.interact];
+    if (obj.interact === 'manure') return { label: `${label} (${Math.floor(g.manurePile || 0)})`, ok: g.manurePile >= 1, act: () => A.takeManure(g) };
+    if (obj.interact === 'kurgan') return { label, ok: tool === 'pickaxe', need: 'Pickaxe', act: () => A.digKurgan(g), swing: 'pickaxe', lock: 0.5 };
+    if (obj.interact === 'ilyahive') return { label: "Ilya's hives · ask him about bees", ok: false, info: true };
+    const modal = { sleep: 'sleep', cook: 'stove', craft: 'workbench', shop: 'shop', assembly: 'assembly', deliver: 'deliver', granary: 'granary', gosplan: 'gosplan', backpack: 'backpack', board: 'board', study: 'study' }[obj.interact];
     return { label, ok: true, modal: [modal, {}] };
   }
 
@@ -202,7 +206,11 @@ export function contextAt(sim, g, tx, ty) {
   if (zone.id === 'forest') {
     const tree = treeAt(zone, tx, ty);
     if (tree?.choppable) return { label: 'Chop tree', ok: tool === 'axe', need: 'Axe', act: () => A.chopTree(g, zone.id, tx, ty), swing: 'axe' };
-    if (g.forage[`forest:${key}`]) return { label: `Pick ${ITEMS[g.forage[`forest:${key}`]].name}`, ok: true, act: () => A.forage(g, 'forest', tx, ty) };
+  }
+  if (g.forage[`${zone.id}:${key}`]) return { label: `Pick ${ITEMS[g.forage[`${zone.id}:${key}`]].name}`, ok: true, act: () => A.forage(g, zone.id, tx, ty) };
+  if (zone.id === 'steppe' && zone.tiles[ty]?.[tx] === 'm') {
+    if (!A.meadowGrown(g, tx, ty)) return { label: g.time.season === 'winter' ? 'Meadow under snow' : 'Mown · grows back soon', ok: false, info: true };
+    return { label: 'Mow hay', ok: tool === 'sickle', need: 'Sickle', act: () => A.mow(g, tx, ty), swing: 'sickle', drag: true };
   }
 
   if (zone.id === 'farm' && zone.tiles[ty]?.[tx] === 'd') {
@@ -211,6 +219,12 @@ export function contextAt(sim, g, tx, ty) {
       const need = TOOLS_FOR_DEBRIS[d];
       const ok = tool === need || (d === 'weed' && tool === 'hoe');
       if (d === 'scarecrow') return { label: 'Take down scarecrow', ok, need: ITEMS[need].name, act: () => A.clearDebris(g, 'farm', tx, ty), swing: tool };
+      if (d === 'hive') {
+        const h = g.hives[key];
+        if (tool === 'axe') return { label: 'Take up the hive', ok: true, act: () => A.clearDebris(g, 'farm', tx, ty), swing: 'axe' };
+        if (h?.honey) return { label: `Collect honey (${h.honey})`, ok: true, act: () => A.collectHoney(g, tx, ty) };
+        return { label: g.time.season === 'winter' ? 'Hive · wintering' : `Hive · ${A.bloomNear(g, tx, ty) ? 'bees busy in the bloom' : 'needs flowers nearby'}`, ok: false, info: true };
+      }
       return { label: `Clear ${d}`, ok, need: ITEMS[need].name, act: () => A.clearDebris(g, 'farm', tx, ty), swing: tool, drag: true };
     }
     const s = g.soil[key];
@@ -221,8 +235,11 @@ export function contextAt(sim, g, tx, ty) {
     }
     if (tool === 'can') return { label: 'Water', ok: !!s && !s.watered, act: () => A.water(g, tx, ty), swing: 'can', drag: true };
     if (tool === 'scarecrow') return { label: 'Place scarecrow', ok: !s, act: () => A.placeScarecrow(g, tx, ty) };
+    if (tool === 'beehive') return { label: 'Place beehive', ok: !s, act: () => A.placeHive(g, tx, ty) };
+    if (tool === 'manure') return { label: s ? `Spread manure · soil ${FERTILITY_LABEL[A.fertility(s)]}` : 'Spread manure', ok: !!s && A.fertility(s) < 3, act: () => A.spreadManure(g, tx, ty), swing: 'seed', drag: true };
     if (ITEMS[tool]?.kind === 'seed') return { label: `Sow ${CROPS[ITEMS[tool].crop].name}`, ok: !!s && !s.crop, act: () => A.plant(g, tx, ty), swing: 'seed', drag: true };
-    if (s?.crop) return { label: `${CROPS[s.crop.type].name} · ${Math.min(s.crop.age, CROPS[s.crop.type].days)}/${CROPS[s.crop.type].days} days`, ok: false, info: true };
+    if (s?.crop) return { label: `${CROPS[s.crop.type].name} · ${Math.min(s.crop.age, CROPS[s.crop.type].days)}/${CROPS[s.crop.type].days} days · soil ${FERTILITY_LABEL[A.fertility(s)]}`, ok: false, info: true };
+    if (s) return { label: `Tilled · soil ${FERTILITY_LABEL[A.fertility(s)]}${s.last ? ` · last ${CROPS[s.last].name}` : ''}`, ok: false, info: true };
   }
   return null;
 }
@@ -236,11 +253,11 @@ function tractorPlow(g, tx, ty) {
     if (!A.isFarmTile('farm', x, y) || g.soil[key]) continue;
     if (g.debris[key] === 'weed') delete g.debris[key];
     if (g.debris[key]) continue;
-    g.soil[key] = { watered: g.weather === 'rain', crop: null }; n++;
+    g.soil[key] = { watered: g.weather === 'rain', crop: null, fert: START_FERTILITY }; n++;
   }
   if (!n) return { ok: false, msg: 'Nothing to plow here', sfx: 'deny' };
   t.fuel = Math.max(0, t.fuel - (g.kolkhoz.resolutions.includes('mtsfuel') ? 1 : 2));
-  t.condition = Math.max(0, t.condition - TRACTOR_WEAR);
+  t.condition = Math.max(0, t.condition - TRACTOR_WEAR / (g.unlocks.gifts.includes('vasily') ? 2 : 1));
   if (t.condition <= 0) { t.repaired = false; t.broken = true; return { ok: true, sfx: 'deny', float: `Plowed ${n}. The engine seized!`, breakdown: true }; }
   return { ok: true, sfx: 'till', float: t.condition <= 20 ? `Plowed ${n} · engine knocking (${t.condition}%)` : `Plowed ${n}` };
 }
@@ -281,6 +298,7 @@ export function interact(sim, g, tx, ty, hooks, { fromDrag = false } = {}) {
   if (res.float) floatText(sim, tx + 0.5, ty, res.float, res.ok ? '#f1c40f' : '#e67e22');
   else if (res.msg && !res.ok && !fromDrag) floatText(sim, tx + 0.5, ty, res.msg, '#e67e22');
   if (res.msg && res.ok) hooks.toast(res.msg);
+  flushLevelUps(g, hooks);
   if (res.breakdown) { hooks.toast('The tractor broke down. Vasily can fix it with 1 part and 1 kerosene.'); toggleTractor(sim, g, hooks, true); }
   if (res.ok) {
     const col = c.swing === 'can' ? '#7fb3d5' : c.swing === 'pickaxe' ? '#9a9a9a' : '#5a4030';
@@ -288,6 +306,13 @@ export function interact(sim, g, tx, ty, hooks, { fromDrag = false } = {}) {
   }
   hooks.notify(true);
   return true;
+}
+
+export function flushLevelUps(g, hooks) {
+  if (!g.levelUps?.length) return;
+  for (const m of g.levelUps) hooks.toast(m);
+  g.levelUps = [];
+  sfx('fanfare');
 }
 
 export function toggleTractor(sim, g, hooks, force = false) {

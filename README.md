@@ -26,6 +26,17 @@ npm run build        # static files in dist/
 - **Upkeep.** Animals need one hay or fiber each, and well-loved animals sometimes give double. Crows eat unprotected seedlings, and scarecrows guard a 4-tile radius. The tractor wears out as it plows and must be fixed when it breaks.
 - **The year.** When winter ends, the district judges the year with one of four verdicts, and you can carry on playing.
 
+## Depth and breadth
+
+- **Soil:** every plot is exhausted, poor, good or rich. Re-sowing the same crop wears it down, so rotate. Peas and barn manure restore it. Rich soil doubles harvests more often.
+- **Skills:** Farming, Husbandry, Fishing and Foraging level up with use (Backpack › Skills), each with four perks. Read at the reading hut to learn faster.
+- **Requests board** in the Selsoviet: timed villager requests for rubles, hearts and solidarity. Expired requests cost solidarity.
+- **Friendship gifts:** each villager gives a one-time gift at 6 hearts (recipes, tractor tuning, a bigger can, a requisition shield, a lure, a textbook, a beehive).
+- **The Steppe** south of the village: mowable hay meadows, tulips, thyme and rosehips, a Sarmatian kurgan to dig, and Ilya the beekeeper, an individual farmer under pressure to join.
+- **The reading hut** is Lidia Orlova's likbez classroom.
+- **Beekeeping:** hives on the field fill with honey, faster beside blooming sunflower or buckwheat.
+- 14 crops (new: peas, buckwheat, millet, cucumber, pumpkin, turnip) and 10 stove recipes.
+
 ## Controls
 
 | Input | Action |

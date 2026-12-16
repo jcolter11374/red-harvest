@@ -4,7 +4,8 @@ import { TILE, VIEW_W, VIEW_H } from './constants.js';
 import { ZONES } from '../game/maps.js';
 import { NPCS } from '../game/data.js';
 import { hoverInfo } from './sim.js';
-import { R, drawTile, drawCharacter, drawAnimal, drawTractor, drawTree, drawDebris, drawCrop, drawForage, drawBuilding, drawProp } from './sprites.js';
+import { R, drawTile, drawCharacter, drawAnimal, drawTractor, drawTree, drawDebris, drawCrop, drawForage, drawBuilding, drawProp, drawMeadow } from './sprites.js';
+import { meadowGrown } from '../game/actions.js';
 
 export function createRenderer(canvas, textCanvas) {
   const c = canvas.getContext('2d');
@@ -90,9 +91,9 @@ export function render(r, sim, g) {
       if (s.watered) { c.save(); c.globalAlpha = 0.18; R(c, px, py, 16, 16, '#2471a3'); c.restore(); }
     }
   }
-  if (zone.id === 'forest') {
+  if (zone.id === 'forest' || zone.id === 'steppe') {
     for (const [key, id] of Object.entries(g.forage)) {
-      const [zid, rest] = key.split(':'); if (zid !== 'forest') continue;
+      const [zid, rest] = key.split(':'); if (zid !== zone.id) continue;
       const [x, y] = rest.split(',').map(Number);
       drawForage(c, id, x, y);
     }
@@ -100,7 +101,7 @@ export function render(r, sim, g) {
 
   // 4. Y-sorted entities, by ground baseline (footY in px)
   const list = [];
-  const ctxFor = { season, night, electrified, indoor: zone.indoor, flicker: Math.sin(t * 13) > 0, fed: g.livestock.some(a => a.fed), unread: g.telegrams.some(m => !m.read), granary: g.kolkhoz.granary, blink: Math.sin(t * 6) > 0 };
+  const ctxFor = { season, night, electrified, indoor: zone.indoor, flicker: Math.sin(t * 13) > 0, fed: g.livestock.some(a => a.fed), unread: g.telegrams.some(m => !m.read), granary: g.kolkhoz.granary, blink: Math.sin(t * 6) > 0, manure: g.manurePile >= 1, requests: g.requests?.length || 0 };
   for (const o of zone.objects) {
     if (o.ground) continue;
     const footY = (o.y + (o.h || 1)) * TILE - (o.type === 'banner' && zone.indoor ? 32 : 0);
@@ -115,7 +116,7 @@ export function render(r, sim, g) {
     for (const [key, type] of Object.entries(g.debris)) {
       const [x, y] = key.split(',').map(Number);
       if (x < x0 || x > x1 || y < y0 || y > y1) continue;
-      list.push({ y: (y + 1) * TILE - 1, d: () => drawDebris(c, type, x, y) });
+      list.push({ y: (y + 1) * TILE - 1, d: () => drawDebris(c, type, x, y, type === 'hive' ? g.hives[key]?.honey : 0) });
     }
     for (const [key, s] of Object.entries(g.soil)) {
       if (!s.crop) continue;
@@ -124,11 +125,18 @@ export function render(r, sim, g) {
       list.push({ y: (y + 1) * TILE - 2, d: () => drawCrop(c, s, x, y, t, season) });
     }
   }
+  if (zone.id === 'steppe') {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      if (zone.tiles[y][x] !== 'm') continue;
+      const grown = meadowGrown(g, x, y);
+      list.push({ y: (y + 1) * TILE - 3, d: () => drawMeadow(c, x, y, season, grown, t) });
+    }
+  }
   for (const [id, a] of Object.entries(sim.actors)) {
     if (a.zone !== zone.id) continue;
     if (NPCS[id]) {
       const n = NPCS[id];
-      list.push({ y: a.y * TILE, d: () => drawCharacter(c, a.x * TILE, a.y * TILE, { ...n, facing: a.facing, phase: a.phase, moving: a.tx != null, beard: id === 'pyotr' || id === 'vasily' }) });
+      list.push({ y: a.y * TILE, d: () => drawCharacter(c, a.x * TILE, a.y * TILE, { ...n, facing: a.facing, phase: a.phase, moving: a.tx != null }) });
     }
   }
   if (zone.id === 'barn') for (const an of g.livestock) {

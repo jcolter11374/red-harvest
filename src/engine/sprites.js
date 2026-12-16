@@ -18,6 +18,12 @@ export function drawTile(c, code, x, y, season, zone) {
       if (season !== 'winter' && hash(x, y, 9) > 0.93) { R(c, px + 6, py + 7, 2, 2, season === 'autumn' ? '#d35400' : hash(x, y, 3) > 0.5 ? '#f1c40f' : '#ecf0f1'); }
       break;
     }
+    case 'm': {
+      // steppe meadow ground: grass base a shade drier; the tall stems are drawn live (see drawMeadow)
+      R(c, px, py, 16, 16, season === 'winter' ? g[0] : g[1]);
+      for (let i = 0; i < 5; i++) R(c, px + Math.floor(hash(x, y, i) * 15), py + Math.floor(hash(y, x, i) * 15), 1, 2, season === 'winter' ? g[2] : '#8a8a3a');
+      break;
+    }
     case 'd': {
       const base = season === 'winter' ? '#5a4c42' : '#3e2e22';
       R(c, px, py, 16, 16, base);
@@ -231,8 +237,24 @@ export function drawTree(c, o, season, t, stump) {
   c.restore();
 }
 
-export function drawDebris(c, type, tx, ty) {
+// Tall feather-grass and hay on an unmown meadow tile; stubble when mown.
+const MEADOW = { spring: ['#7fb24e', '#9ac25a', '#e8d8a8'], summer: ['#a8a84a', '#c8b85a', '#e8e0c0'], autumn: ['#b89a4a', '#a8823a', '#d8c890'] };
+export function drawMeadow(c, tx, ty, season, grown, t) {
   const x = tx * TILE, y = ty * TILE;
+  if (season === 'winter') return;
+  const col = MEADOW[season];
+  if (!grown) { for (let i = 0; i < 6; i++) R(c, x + 1 + Math.floor(hash(tx, ty, i) * 14), y + 9 + Math.floor(hash(ty, tx, i) * 6), 1, 2, col[2]); return; }
+  for (let i = 0; i < 7; i++) {
+    const hx = x + 1 + Math.floor(hash(tx, ty, i + 20) * 14), h = 7 + Math.floor(hash(ty, tx, i + 20) * 6);
+    const sway = Math.round(Math.sin(t * 1.8 + tx * 0.7 + i) * 1);
+    R(c, hx + sway, y + 15 - h, 1, h, i % 2 ? col[0] : col[1]);
+    if (i % 3 === 0) R(c, hx + sway, y + 14 - h, 1, 2, col[2]); // feather-grass plume
+  }
+}
+
+export function drawDebris(c, type, tx, ty, extra) {
+  const x = tx * TILE, y = ty * TILE;
+  if (type === 'hive') { drawHive(c, x, y, extra); return; }
   if (type === 'rock') {
     R(c, x + 2, y + 6, 12, 9, '#6f6f6f'); R(c, x + 3, y + 4, 9, 4, '#8a8a8a'); R(c, x + 4, y + 5, 3, 2, '#a5a5a5'); R(c, x + 2, y + 14, 12, 1, '#4a4a4a');
   } else if (type === 'stump') {
@@ -269,7 +291,7 @@ export function drawCrop(c, s, tx, ty, t, season) {
     return;
   }
   if (stage === 1) { R(c, x - 1, y - 5, 2, 4, def.leaf); R(c, x - 3, y - 6, 2, 2, def.leaf); R(c, x + 1, y - 7, 2, 2, def.leaf); return; }
-  const grain = ['wheat', 'rye', 'barley'].includes(crop.type);
+  const grain = ['wheat', 'rye', 'barley', 'millet'].includes(crop.type);
   if (grain) {
     for (let i = -2; i <= 2; i++) {
       R(c, x + i * 2 + sway, y - 11, 1, 10, def.leaf);
@@ -282,19 +304,42 @@ export function drawCrop(c, s, tx, ty, t, season) {
     const r = stage === 3 ? 6 : 4;
     c.fillStyle = def.leaf; c.beginPath(); c.arc(x, y - r, r, 0, 6.3); c.fill();
     c.fillStyle = def.color; c.beginPath(); c.arc(x, y - r, r - 2, 0, 6.3); c.fill();
+  } else if (crop.type === 'pumpkin') {
+    R(c, x - 6, y - 6, 12, 2, def.leaf); R(c, x - 5, y - 9, 4, 4, def.leaf); R(c, x + 2, y - 8, 4, 4, def.leaf);
+    if (stage === 3) { R(c, x - 4, y - 7, 9, 6, def.color); R(c, x - 3, y - 8, 7, 1, def.color); R(c, x - 1, y - 7, 1, 6, '#c0601a'); R(c, x, y - 10, 1, 3, '#5a7a2a'); }
+    else R(c, x - 1, y - 5, 3, 3, '#e8c040');
+  } else if (crop.type === 'peas' || crop.type === 'cucumber') {
+    // vines on a little stake
+    R(c, x, y - 13, 1, 12, '#8a6a44');
+    for (let j = 0; j < 4; j++) R(c, x - 3 + (j % 2) * 4 + sway, y - 12 + j * 3, 3, 2, def.leaf);
+    if (stage === 3) for (let j = 0; j < 3; j++) R(c, x - 3 + (j % 2) * 5, y - 10 + j * 3, crop.type === 'peas' ? 2 : 2, crop.type === 'peas' ? 3 : 4, def.color);
+  } else if (crop.type === 'buckwheat') {
+    for (let i = -2; i <= 2; i++) { R(c, x + i * 2 + sway, y - 10, 1, 9, '#a0584a'); R(c, x + i * 2 - 1 + sway, y - 12 + (i % 2), 3, 2, stage === 3 ? '#8a5a3a' : def.color); }
   } else if (crop.type === 'flax') {
     for (let i = -2; i <= 2; i++) { R(c, x + i * 2 + sway, y - 10, 1, 9, def.leaf); if (stage === 3) R(c, x + i * 2 - 1 + sway, y - 12, 3, 2, def.color); }
   } else {
-    // potato, beet: leafy tops; ripe shows a bit of the root
+    // potato, beet, turnip: leafy tops; ripe shows a bit of the root
     R(c, x - 4, y - 7, 3, 4, def.leaf); R(c, x + 1, y - 8, 3, 5, def.leaf); R(c, x - 1, y - 10, 3, 5, def.leaf);
-    if (stage === 3) R(c, x - 2, y - 3, 5, 3, def.color);
+    if (stage === 3) { R(c, x - 2, y - 3, 5, 3, def.color); if (crop.type === 'turnip') R(c, x - 2, y - 4, 5, 1, '#9a5ab0'); }
   }
   if (stage === 3 && Math.sin(t * 3 + tx * 1.7 + ty) > 0.92) { R(c, x + 3, y - 16, 1, 3, '#fff'); R(c, x + 2, y - 15, 3, 1, '#fff'); }
+}
+
+// A straw skep on a stand; a full comb shows a drip of honey.
+function drawHive(c, x, y, honey) {
+  R(c, x + 3, y + 12, 10, 3, '#5a3a22');
+  R(c, x + 3, y + 4, 10, 8, '#c8a04a'); R(c, x + 4, y + 2, 8, 2, '#c8a04a'); R(c, x + 6, y + 1, 4, 1, '#c8a04a');
+  for (let j = y + 4; j < y + 12; j += 2) R(c, x + 3, j, 10, 1, '#a8802a');
+  R(c, x + 7, y + 9, 2, 3, '#2a1a10');
+  if (honey) R(c, x + 11, y + 10, 2, 3, '#f1a40f');
 }
 
 export function drawForage(c, id, tx, ty) {
   const x = tx * TILE, y = ty * TILE;
   if (id === 'mushroom') { R(c, x + 7, y + 9, 3, 5, '#eee4cc'); R(c, x + 5, y + 6, 7, 4, '#8a4a1a'); R(c, x + 6, y + 6, 2, 1, '#b06a3a'); }
+  else if (id === 'tulip') { R(c, x + 7, y + 7, 1, 7, '#4f8a33'); R(c, x + 5, y + 10, 2, 3, '#5f9a3a'); R(c, x + 6, y + 4, 4, 4, '#d0312b'); R(c, x + 6, y + 3, 1, 2, '#e04a3a'); R(c, x + 9, y + 3, 1, 2, '#e04a3a'); }
+  else if (id === 'thyme') { for (const [dx, dy] of [[4, 10], [7, 9], [10, 10], [6, 12], [9, 12]]) { R(c, x + dx, y + dy, 2, 3, '#5a7a4a'); R(c, x + dx, y + dy - 1, 2, 1, '#b07ac0'); } }
+  else if (id === 'rosehip') { R(c, x + 4, y + 8, 8, 5, '#5a6a3a'); for (const [dx, dy] of [[4, 7], [8, 6], [11, 9], [6, 11]]) R(c, x + dx, y + dy, 2, 2, '#d0402a'); }
   else { for (const [dx, dy] of [[5, 9], [8, 8], [10, 10], [7, 11]]) R(c, x + dx, y + dy, 2, 2, '#c0392b'); R(c, x + 6, y + 6, 4, 2, '#3f7a35'); }
 }
 
@@ -314,6 +359,7 @@ export function drawBuilding(c, o, season, night, electrified) {
     selpo:     { wall: ['#d4b06a', '#c49f5a'], roof: ['#3f6f4a', '#2f5a3a'] },
     selsoviet: { wall: ['#d8d0bc', '#c8c0ac'], roof: ['#8b251a', '#6f1d14'] },
     workshop:  { wall: ['#8b4a3a', '#7a3f30'], roof: ['#6a6f73', '#55595c'], brick: true },
+    readinghut:{ wall: ['#6b4a2b', '#5a3d22'], roof: ['#4a6a7a', '#3a5a6a'], log: true },
   };
   const s = styles[o.style] || styles.isba;
   c.save();
@@ -329,7 +375,7 @@ export function drawBuilding(c, o, season, night, electrified) {
   R(c, x - 3, y + roofH - 1, w + 6, 2, '#2a1a10');
   R(c, x - 3, y - 8, w + 6, 2, s.roof[1]);
   if (season === 'winter') { R(c, x - 3, y - 8, w + 6, Math.round(roofH * 0.6), '#eef4f8'); R(c, x - 3, y - 8 + Math.round(roofH * 0.6), w + 6, 1, '#c6d3de'); }
-  if (o.style === 'isba' || o.style === 'workshop') { R(c, x + w - 14, y - 14, 6, 10, '#8b3a2a'); R(c, x + w - 15, y - 15, 8, 2, '#6a2a1a'); }
+  if (o.style === 'isba' || o.style === 'workshop' || o.style === 'readinghut') { R(c, x + w - 14, y - 14, 6, 10, '#8b3a2a'); R(c, x + w - 15, y - 15, 8, 2, '#6a2a1a'); }
   if (o.style === 'selsoviet') { R(c, x + w / 2 - 1, y - 22, 2, 16, '#ccc'); R(c, x + w / 2 + 1, y - 22, 9, 6, '#c0392b'); R(c, x + w / 2 + 3, y - 20, 2, 2, '#f1c40f'); }
   // door
   const dx = (o.doorX - o.x) * TILE + x;
@@ -343,7 +389,7 @@ export function drawBuilding(c, o, season, night, electrified) {
   const wy = wallY + 5;
   for (let i = x + 6; i < x + w - 8; i += 22) { if (Math.abs(i + 3 - (dx + 8)) < 12) continue; windowFrame(c, i, wy, lit); }
   // signboard
-  const sign = { selpo: 'СЕЛЬПО', selsoviet: 'СЕЛЬСОВЕТ', workshop: 'МТС', barn: 'КОЛХОЗ' }[o.style];
+  const sign = { selpo: 'СЕЛЬПО', selsoviet: 'СЕЛЬСОВЕТ', workshop: 'МТС', barn: 'КОЛХОЗ', readinghut: 'ИЗБА-ЧИТАЛЬНЯ' }[o.style];
   if (sign) {
     c.font = 'bold 7px "Russo One", "JetBrains Mono", monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
     const tw = Math.ceil(c.measureText(sign).width) + 6;
@@ -441,6 +487,50 @@ export function drawProp(c, o, ctx) {
       break;
     case 'tractorshed':
       R(c, x, y, w, h, '#8a8478'); for (let i = 0; i < w; i += 16) R(c, x + i, y, 1, h, '#7a7468'); R(c, x, y, w, 1, '#6a6458');
+      break;
+    case 'hive':
+      drawHive(c, x, y, true);
+      break;
+    case 'kurgan': {
+      // a low grassy burial mound with a robbers' trench in its flank
+      const gr = ctx.season === 'winter' ? ['#e6eef4', '#c6d3de'] : ctx.season === 'autumn' ? ['#a09040', '#8a7a34'] : ['#6a9a3e', '#5a8a34'];
+      c.fillStyle = gr[1]; c.beginPath(); c.ellipse(x + w / 2, y + h - 6, w / 2, h / 2 + 2, 0, Math.PI, 0); c.fill();
+      c.fillStyle = gr[0]; c.beginPath(); c.ellipse(x + w / 2, y + h - 6, w / 2 - 4, h / 2 - 2, 0, Math.PI, 0); c.fill();
+      R(c, x, y + h - 6, w, 3, gr[1]);
+      R(c, x + w / 2 + 8, y + h - 16, 10, 6, '#5a4030'); R(c, x + w / 2 + 9, y + h - 15, 8, 2, '#3a2a1a');
+      break;
+    }
+    case 'stonebaba':
+      // a Polovtsian stone figure, hands on its belly, facing east
+      R(c, x + 4, y - 10, 8, 24, '#8a8478'); R(c, x + 5, y - 13, 6, 4, '#9a9488'); R(c, x + 6, y - 9, 1, 1, '#5a5448'); R(c, x + 9, y - 9, 1, 1, '#5a5448');
+      R(c, x + 5, y + 1, 6, 2, '#6a6458'); R(c, x + 4, y + 13, 8, 2, 'rgba(0,0,0,0.25)');
+      break;
+    case 'haystack':
+      R(c, x + 2, y + 6, w - 4, h - 7, '#c8a440'); R(c, x + 5, y + 1, w - 10, 6, '#d4b04a'); R(c, x + 10, y - 3, w - 20, 5, '#d4b04a');
+      for (let i = x + 4; i < x + w - 4; i += 5) R(c, i, y + 8, 1, h - 10, '#a88a3a');
+      R(c, x + w / 2, y - 7, 1, 6, '#5a3a22');
+      break;
+    case 'dungheap':
+      R(c, x + 1, y + 7, 14, 8, '#4a3420'); R(c, x + 3, y + 4, 10, 4, ctx.manure ? '#5a4028' : '#3a2a1a'); R(c, x + 5, y + 8, 2, 1, '#6a5030'); R(c, x + 10, y + 10, 2, 1, '#6a5030');
+      R(c, x + 12, y - 4, 1, 12, '#7a5230'); R(c, x + 10, y - 5, 5, 2, '#9aa0a6');
+      break;
+    case 'noticeboard': {
+      R(c, x + 2, y - 6, w - 4, h + 2, '#7a5230'); R(c, x + 4, y - 4, w - 8, h - 2, '#a07a4a');
+      const n = ctx.requests || 0;
+      for (let i = 0; i < Math.max(1, n); i++) R(c, x + 6 + i * 7, y - 2 + (i % 2), 5, 7, n ? '#f4f0e8' : '#c9bfa8');
+      if (n) R(c, x + 7, y - 2, 3, 1, '#c0392b');
+      break;
+    }
+    case 'blackboard':
+      R(c, x, y + 1, w, h + 4, '#5a3a22'); R(c, x + 2, y + 3, w - 4, h, '#2a3a2e');
+      // chalk: a big А Б В and a ruled line of handwriting under it
+      c.font = 'bold 8px "Russo One", monospace'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#e8e4d8';
+      c.fillText('А Б В', x + w / 2, y + 8);
+      for (let i = x + 6; i < x + w - 6; i += 4) R(c, i, y + 15 + ((i / 4) % 2), 3, 1, '#c8c4b8');
+      break;
+    case 'bookshelf':
+      R(c, x, y, w, h, '#5a3a22');
+      for (let i = x + 2; i < x + w - 2; i += 3) { R(c, i, y + 2, 2, 5, ['#c0392b', '#e8e0d0', '#2e6fb0', '#8b251a', '#d4af37'][(i / 3) % 5 | 0]); R(c, i, y + 9, 2, 5, ['#e8e0d0', '#c0392b', '#3f7a35', '#d4af37'][(i / 3) % 4 | 0]); }
       break;
     case 'house':
       drawBuilding(c, { ...o, doorX: o.x + Math.floor(o.w / 2) }, ctx.season, ctx.night, ctx.electrified);

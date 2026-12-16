@@ -214,3 +214,11 @@ button.link { background: none; border: none; color: var(--gold); text-decoratio
 .newsprint .slogan span + span { font-family: var(--mono); font-size: 10px; letter-spacing: 0.02em; text-transform: none; opacity: 0.85; }
 .newsprint .official { columns: 2 220px; column-gap: 16px; column-rule: 1px solid #b8a888; text-align: justify; hyphens: auto; }
 .newsprint .village-head { margin: 10px 0 6px; padding-top: 6px; border-top: 3px double #2a1a10; font-family: var(--display); font-size: 12px; color: var(--crimson); text-transform: uppercase; letter-spacing: 0.05em; }
+
+/* depth & breadth: skills, gift notes, board */
+.dlg-log p.gift-note { color: var(--gold); font-style: italic; border-left: 2px solid var(--gold); padding-left: 6px; }
+.skills { max-height: 62vh; overflow-y: auto; font-size: 12px; }
+.skills section { margin-bottom: 10px; }
+.skills h3 { font-family: var(--display); font-size: 12px; color: var(--brass); margin: 0 0 4px; }
+.skills ul { margin: 4px 0 0; padding-left: 16px; }
+.quota-big.small { height: 6px; }

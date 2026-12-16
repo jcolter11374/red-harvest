@@ -170,7 +170,11 @@ export default function App() {
   const g = gameRef.current;
   const ui = {
     g, sim: simRef.current, notify, toast, setModal, sleep, sfx,
-    feedback: (res) => { if (res?.sfx) sfx(res.sfx); if (res?.msg) toast(res.msg); else if (res?.float) toast(res.float); notify(true); },
+    feedback: (res) => {
+      if (res?.sfx) sfx(res.sfx); if (res?.msg) toast(res.msg); else if (res?.float) toast(res.float);
+      if (g.levelUps?.length) { g.levelUps.forEach(m => toast(m)); g.levelUps = []; sfx('fanfare'); }
+      notify(true);
+    },
     newGame: () => { window.__rhResetting = true; clearSave(); window.location.reload(); }, // skip the unload save, or the old game comes back
     muted, toggleMute: () => { setMuted(!muted); setMute(!muted); },
     float: (text) => { const s = simRef.current; if (s) floatText(s, g.player.x, g.player.y - 1.6, text); },

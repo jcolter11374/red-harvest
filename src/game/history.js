@@ -163,10 +163,10 @@ export const HISTORY_EVENTS = [
     body: [
       'A decree makes four years of primary schooling compulsory for every child in the Union. Alongside it, the campaign for the liquidation of illiteracy, likbez, is sending teachers and primers into the villages for adults too.',
       'The 1926 census found that most village women could not read at all. In Krasnopolye, the number who can read a newspaper is smaller than the number who can recite the liturgy.',
-      'The Selsoviet could open a reading hut, an izba-chital\'nya, with a stove, a lamp, the newspapers and a shelf of books. It would cost 60 rubles.',
+      'Krasnopolye\'s reading hut, the izba-chital\'nya, runs on Lidia Orlova\'s goodwill and one smoking lamp. The Selsoviet could fund it properly: a stove, a second lamp, the newspapers and a shelf of books. It would cost 60 rubles.',
     ],
     choices: [
-      { label: 'Open the reading hut. (60 ₽)', outcome: 'You whitewash the old granary office, hang a lamp and a portrait, and put the newspapers on a nail. On the first evening eleven people come. Most of them came for the warmth. Four stay to read.', fx: { rubles: -60, solidarity: 4, friendship: { anya: 1, marfa: 0.5, pyotr: 0.5, vasily: 0.5, volkov: 0.5 } }, cost: 60 },
+      { label: 'Fund the reading hut. (60 ₽)', outcome: 'You whitewash the walls, hang a second lamp and a portrait, and put the newspapers on a nail. Lidia cries a little and pretends it is the whitewash. On the first evening eleven people come. Most of them came for the warmth. Four stay to read.', fx: { rubles: -60, solidarity: 4, friendship: { anya: 1, marfa: 0.5, pyotr: 0.5, vasily: 0.5, volkov: 0.5 } }, cost: 60 },
       { label: 'Not this year.', outcome: 'Anya says nothing, but she reads the decree aloud in the barn to the cows, slowly, twice.', fx: { friendship: { anya: -0.5 } } },
     ],
     notes: ['likbez'],

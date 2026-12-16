@@ -3,7 +3,7 @@ import { NPCS, SEASON_QUOTA, HOTBAR_SIZE, START_GRANARY } from './data.js';
 import { mulberry } from './maps.js';
 
 export const SAVE_KEY = 'redHarvest.save.v2';
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 function initialDebris() {
   const rng = mulberry(1930);
@@ -35,6 +35,14 @@ export function newGame() {
     soil: {},       // "x,y" -> { watered: bool, crop: { type, age, ready } | null }  (farm zone only)
     debris: initialDebris(),
     forage: {},     // "zone:x,y" -> itemId
+    mown: {},       // "x,y" -> dayIndex a steppe meadow tile was last mown
+    hives: {},      // "x,y" -> { honey, age } for beehives on the field
+    skills: { farming: 0, husbandry: 0, fishing: 0, foraging: 0 }, // xp
+    levelUps: [],   // queued level-up messages for the UI
+    requests: [],   // villager requests on the Selsoviet board: { id, npc, item, qty, due, reward }
+    requestLog: { done: 0, failed: 0 },
+    unlocks: { gifts: [], recipes: [], studiedDay: 0, dugDay: 0 },
+    manurePile: 0,
     chopped: {},    // "zone:x,y" -> day index a tree was last chopped
     dayIndex: 1,
     livestock: [
@@ -66,7 +74,7 @@ function hydrate(defaults, saved) {
     const out = { ...saved };
     for (const k of Object.keys(defaults)) {
       // map-like containers keep saved keys as-is
-      if (['soil', 'debris', 'forage', 'chopped'].includes(k)) { out[k] = saved[k] ?? defaults[k]; continue; }
+      if (['soil', 'debris', 'forage', 'chopped', 'mown', 'hives'].includes(k)) { out[k] = saved[k] ?? defaults[k]; continue; }
       out[k] = hydrate(defaults[k], saved[k]);
     }
     return out;

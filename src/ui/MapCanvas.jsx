@@ -2,13 +2,14 @@ import React, { useEffect, useRef } from 'react';
 import { ZONES } from '../game/maps.js';
 import { NPCS } from '../game/data.js';
 
-// The four outdoor zones laid out as they connect: the village east of the fields,
-// the MTS east of the village, the forest and river south of the fields.
-const LAYOUT = { farm: [0, 0], village: [40, 0], mts: [80, 2], forest: [0, 26] };
+// The five outdoor zones laid out as they connect: the village east of the fields,
+// the MTS east of the village, the forest and river south of the fields, the steppe
+// south of the village.
+const LAYOUT = { farm: [0, 0], village: [40, 0], mts: [80, 2], forest: [0, 26], steppe: [40, 26] };
 const MAP_W = 114, MAP_H = 52;
 const GRASS = { spring: '#5f8f3a', summer: '#4f7f2e', autumn: '#8a7a3a', winter: '#d8dde2' };
-const TILE_COL = { d: '#4a3526', p: '#a08a62', w: '#2a6a9a', b: '#8a6a44', s: '#cbb68a', x: '#6b4a2b', r: '#5a5550' };
-const BUILDING_COL = { isba: '#7a4a2a', barn: '#8b251a', selpo: '#9a7a3a', selsoviet: '#a8423a', workshop: '#5a5a62' };
+const TILE_COL = { m: '#9a9a4a', d: '#4a3526', p: '#a08a62', w: '#2a6a9a', b: '#8a6a44', s: '#cbb68a', x: '#6b4a2b', r: '#5a5550' };
+const BUILDING_COL = { isba: '#7a4a2a', barn: '#8b251a', selpo: '#9a7a3a', selsoviet: '#a8423a', workshop: '#5a5a62', readinghut: '#5a6a7a' };
 
 // Where is the player on the outdoor map? Indoors counts as the building's front door.
 function locate(zoneId, x, y) {
@@ -76,10 +77,10 @@ export default function MapCanvas({ g, sim }) {
         for (const o of z.objects) {
           // buildings are labelled on their roofs; yard props underneath
           if (o.type === 'building') {
-            const short = { "Chairman's Isba": 'Isba', 'Selpo Cooperative': 'Selpo', 'Collective Barn': 'Barn', 'Selsoviet Hall': 'Selsoviet', 'MTS Workshop': 'Workshop' }[o.label] || o.label;
+            const short = { "Chairman's Isba": 'Isba', 'Selpo Cooperative': 'Selpo', 'Collective Barn': 'Barn', 'Selsoviet Hall': 'Selsoviet', 'MTS Workshop': 'Workshop', 'Reading Hut': 'Reading hut' }[o.label] || o.label;
             label(short, (zx + o.x + o.w / 2) * s, (zy + o.y + o.h / 2 - 0.3) * s, fs - 1, '#f1e4c0', false);
-          } else if (o.type === 'wagon' || o.type === 'tractorshed') {
-            const short = o.type === 'wagon' ? 'State wagon' : 'Tractor bay';
+          } else if (o.type === 'wagon' || o.type === 'tractorshed' || o.type === 'kurgan') {
+            const short = o.type === 'wagon' ? 'State wagon' : o.type === 'kurgan' ? 'Kurgan' : 'Tractor bay';
             label(short, (zx + o.x + o.w / 2) * s, (zy + o.y + o.h + 0.9) * s, fs - 1, '#f1e4c0', false);
           }
         }
