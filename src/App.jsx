@@ -1,23 +1,40 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { VIEW_W, VIEW_H } from './engine/constants.js';
+import { VIEW_W, VIEW_H, TILE } from './engine/constants.js';
 import { createInput } from './engine/input.js';
-import { clientToCanvas } from './engine/pointer.js';
-import { createSim, step, setPointer, interact, floatText, snapCamera } from './engine/sim.js';
+import { clientToCanvas, viewRect } from './engine/pointer.js';
+import { createSim, step, setPointer, pointerAct, floatText, snapCamera } from './engine/sim.js';
 import { createRenderer, render } from './engine/render.js';
 import { sfx, setMuted } from './engine/audio.js';
 import { newGame, loadGame, saveGame, clearSave } from './game/state.js';
 import { endDay } from './game/actions.js';
+import { queueHistory } from './game/history.js';
 import { HOTBAR_SIZE } from './game/data.js';
 import HUD from './ui/HUD.jsx';
 import Modals from './ui/Modals.jsx';
+import TouchControls from './ui/TouchControls.jsx';
 
 const FILTERS = ['crisp', 'film', 'crt'];
-const MODAL_KEYS = { KeyI: 'backpack', KeyG: 'gosplan', KeyH: 'handbook', KeyM: 'map' };
+const MODAL_KEYS = { KeyI: 'backpack', KeyG: 'gosplan', KeyH: 'handbook', KeyM: 'map', KeyN: 'newspaper' };
+
+// Fade a HUD plaque while the chairman walks underneath it, so it never hides him or
+// the building he's heading for.
+function ghostHud(canvas, sim, g) {
+  const v = viewRect(canvas);
+  const px = v.left + (g.player.x * TILE - sim.cam.x) * v.scale;
+  const py = v.top + ((g.player.y - 1) * TILE - sim.cam.y) * v.scale;
+  const pad = 3 * TILE * v.scale;
+  for (const el of document.querySelectorAll('.hud .plaque')) {
+    const b = el.getBoundingClientRect();
+    const near = px > b.left - pad && px < b.right + pad && py > b.top - pad && py < b.bottom + pad;
+    el.classList.toggle('ghost', near && !el.matches(':hover'));
+  }
+}
 
 export default function App() {
   const canvasRef = useRef(null);
+  const textRef = useRef(null);
   const gameRef = useRef(null);
-  if (!gameRef.current) gameRef.current = loadGame() || newGame();
+  if (!gameRef.current) { gameRef.current = loadGame() || newGame(); queueHistory(gameRef.current); }
   const simRef = useRef(null);
   const inputRef = useRef(null);
   const modalRef = useRef(null);
@@ -35,7 +52,7 @@ export default function App() {
 
   const setModal = useCallback((m) => {
     modalRef.current = m;
-    if (simRef.current) { simRef.current.paused = !!m; simRef.current.pointer.down = false; }
+    if (simRef.current) { simRef.current.paused = !!m; simRef.current.pointer.down = false; simRef.current.pointer.path = []; simRef.current.approach = null; }
     inputRef.current?.clear();
     setModalState(m);
   }, []);
@@ -49,6 +66,7 @@ export default function App() {
   const sleep = useCallback((passedOut = false) => {
     const g = gameRef.current;
     const summary = endDay(g, { passedOut });
+    summary.history = queueHistory(g); // the morning paper
     saveGame(g);
     sfx('sleep');
     if (simRef.current) { snapCamera(simRef.current, g); simRef.current.fade = 1; }
@@ -64,8 +82,12 @@ export default function App() {
     passOut: () => { toast('You collapse from exhaustion...'); sleep(true); },
     handleKey: (code) => {
       const g = gameRef.current;
-      if (code === 'Escape') { if (modalRef.current) setModal(null); else setModal({ name: 'handbook', data: {} }); return true; }
-      if (modalRef.current) return modalRef.current.name !== 'summary' ? false : (code === 'Enter' || code === 'Space') ? (setModal(null), true) : false;
+      const m = modalRef.current;
+      const pendingEnding = g.ending && (!g.ending.seen || g.ending.final);
+      if (m?.name === 'ending' && g.ending?.final) return true; // game over: only "Start a new game" leaves
+      if (m?.name === 'summary' && (code === 'Escape' || code === 'Enter' || code === 'Space')) { setModal(pendingEnding ? { name: 'ending', data: {} } : null); return true; }
+      if (code === 'Escape') { if (m) setModal(null); else setModal({ name: 'handbook', data: {} }); return true; }
+      if (m) return false;
       if (code.startsWith('Digit')) {
         const n = Number(code.slice(5));
         g.player.selected = n === 0 ? 9 : n - 1; notify(true); return true;
@@ -77,6 +99,9 @@ export default function App() {
     },
   };
 
+  // a lost game (or an unread year-end verdict) greets you on load
+  useEffect(() => { const e = gameRef.current.ending; if (e && (e.final || !e.seen)) setModal({ name: 'ending', data: {} }); }, []); // eslint-disable-line
+
   // game loop
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -85,7 +110,7 @@ export default function App() {
     inputRef.current = input;
     const sim = createSim(g);
     simRef.current = sim;
-    const r = createRenderer(canvas);
+    const r = createRenderer(canvas, textRef.current);
     const hooks = {
       notify: (f) => hooksRef.current.notify(f),
       toast: (m) => hooksRef.current.toast(m),
@@ -95,17 +120,18 @@ export default function App() {
     };
     sim.hooks = hooks;
     window.__redHarvest = { game: g, sim }; // handy for debugging in the console
-    let last = performance.now(), raf;
+    let last = performance.now(), raf, frames = 0;
     const frame = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       step(sim, g, dt, input, hooks);
       render(r, sim, g);
+      if (++frames % 6 === 0) ghostHud(canvas, sim, g);
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
-    const autosave = setInterval(() => { if (!modalRef.current) saveGame(g); }, 30000);
-    const onUnload = () => saveGame(g);
+    const autosave = setInterval(() => { if (!modalRef.current && !window.__rhResetting) saveGame(g); }, 30000);
+    const onUnload = () => { if (!window.__rhResetting) saveGame(g); };
     window.addEventListener('beforeunload', onUnload);
     return () => { cancelAnimationFrame(raf); input.dispose(); clearInterval(autosave); window.removeEventListener('beforeunload', onUnload); };
   }, []);
@@ -123,9 +149,17 @@ export default function App() {
     e.currentTarget.setPointerCapture?.(e.pointerId);
     sim.pointer.down = true;
     sim.pointer.lastTile = `${sim.hover.tx},${sim.hover.ty}`;
-    interact(sim, gameRef.current, sim.hover.tx, sim.hover.ty, hooksRef.current);
+    sim.pointer.lastHover = { ...sim.hover };
+    sim.pointer.path = [];
+    pointerAct(sim, gameRef.current, sim.hover.tx, sim.hover.ty, hooksRef.current);
   };
-  const onPointerUp = () => { if (simRef.current) { simRef.current.pointer.down = false; simRef.current.pointer.lastTile = null; } };
+  const onPointerUp = (e) => {
+    const s = simRef.current; if (!s) return;
+    s.pointer.down = false; s.pointer.lastTile = null; s.pointer.lastHover = null;
+    // let a row that's still being walked finish; a plain click has nothing queued
+    if (!s.pointer.drag) s.pointer.path = [];
+    if (e?.pointerType === 'touch') { s.hover = null; s.pointer.inside = false; } // no lingering reticle under a lifted finger
+  };
   const onPointerLeave = () => { const s = simRef.current; if (s) { s.hover = null; s.pointer.inside = false; s.pointer.down = false; } };
   const onWheel = (e) => {
     const g = gameRef.current; if (modalRef.current) return;
@@ -136,8 +170,12 @@ export default function App() {
   const g = gameRef.current;
   const ui = {
     g, sim: simRef.current, notify, toast, setModal, sleep, sfx,
-    feedback: (res) => { if (res?.sfx) sfx(res.sfx); if (res?.msg) toast(res.msg); else if (res?.float) toast(res.float); notify(true); },
-    newGame: () => { clearSave(); window.location.reload(); },
+    feedback: (res) => {
+      if (res?.sfx) sfx(res.sfx); if (res?.msg) toast(res.msg); else if (res?.float) toast(res.float);
+      if (g.levelUps?.length) { g.levelUps.forEach(m => toast(m)); g.levelUps = []; sfx('fanfare'); }
+      notify(true);
+    },
+    newGame: () => { window.__rhResetting = true; clearSave(); window.location.reload(); }, // skip the unload save, or the old game comes back
     muted, toggleMute: () => { setMuted(!muted); setMute(!muted); },
     float: (text) => { const s = simRef.current; if (s) floatText(s, g.player.x, g.player.y - 1.6, text); },
   };
@@ -157,9 +195,11 @@ export default function App() {
           onPointerLeave={onPointerLeave}
           onContextMenu={e => e.preventDefault()}
         />
+        <canvas ref={textRef} className="text-canvas" aria-hidden="true" />
         <div className="fx-overlay" />
       </div>
       <HUD ui={ui} />
+      <TouchControls input={inputRef} sim={simRef} ui={ui} />
       <div className="toasts">{toasts.map(t => <div key={t.id} className="toast">{t.text}</div>)}</div>
       {modal && <Modals modal={modal} ui={ui} />}
     </div>

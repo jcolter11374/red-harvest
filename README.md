@@ -16,18 +16,44 @@ npm run dev          # http://localhost:5173
 npm run build        # static files in dist/
 ```
 
+## Stakes
+
+- **The Plan.** Each 14-day season has a quota in poods. Grain, flax and beet count 2 poods, sunflowers 3, potatoes and cabbage 1. The State pays only 5 ₽ a pood.
+- **Inspection.** On day 8, a kolkhoz at 70% or more of its quota gets a counter-plan (+25%, with a bonus). One under 30% gets a warning.
+- **Failed plans.** The first brings a requisition of half the granary and a 150 ₽ fine. The second seizes the seed fund. The third removes you from your post, and the game is over. Each fulfilled plan clears one failure.
+- **The granary.** The village eats 3 rations a night from the barn granary. Food crops can go there or to the State. Seven hungry nights in a row and the families leave, and the game is over.
+- **Trudodni** pay Anya's brigade to water every sown plot (6 trudodni + 2 rations, once a day).
+- **Upkeep.** Animals need one hay or fiber each, and well-loved animals sometimes give double. Crows eat unprotected seedlings, and scarecrows guard a 4-tile radius. The tractor wears out as it plows and must be fixed when it breaks.
+- **The year.** When winter ends, the district judges the year with one of four verdicts, and you can carry on playing.
+
+## Depth and breadth
+
+- **Soil:** every plot is exhausted, poor, good or rich. Re-sowing the same crop wears it down, so rotate. Peas and barn manure restore it. Rich soil doubles harvests more often.
+- **Skills:** Farming, Husbandry, Fishing and Foraging level up with use (Backpack › Skills), each with four perks. Read at the reading hut to learn faster.
+- **Requests board** in the Selsoviet: timed villager requests for rubles, hearts and solidarity. Expired requests cost solidarity.
+- **Friendship gifts:** each villager gives a one-time gift at 6 hearts (recipes, tractor tuning, a bigger can, a requisition shield, a lure, a textbook, a beehive).
+- **The Steppe** south of the village: mowable hay meadows, tulips, thyme and rosehips, a Sarmatian kurgan to dig, and Ilya the beekeeper, an individual farmer under pressure to join.
+- **The reading hut** is Lidia Orlova's likbez classroom.
+- **Beekeeping:** hives on the field fill with honey, faster beside blooming sunflower or buckwheat.
+- 14 crops (new: peas, buckwheat, millet, cucumber, pumpkin, turnip) and 10 stove recipes.
+
 ## Controls
 
 | Input | Action |
 | --- | --- |
 | WASD / Arrows | Move (Shift sprints, R toggles sprint) |
-| Click / click-and-drag | Act on the highlighted tile: till, water, sow, harvest, clear rows |
+| Click / click-and-drag | Act on the highlighted tile: till, water, sow, harvest, clear rows. Out of reach, the chairman walks over first, so a drag works a whole row |
+| Touch (phones, tablets) | Joystick bottom-left, Act / Eat / Run buttons bottom-right; tap a tile to walk there and act. Play in landscape |
 | E / Space | Act on the tile you face, talk to the nearest villager, enter doorways |
 | F | Eat the selected food |
 | 1-0 / mouse wheel | Choose belt slot |
-| I / G / M / H | Backpack, Gosplan telegraph, map, handbook |
+| I / G / N / M / H | Backpack, Gosplan telegraph, newspaper, map, handbook |
 | V | Cycle visual filter (Crisp, 1930s Film, CRT) |
 | Esc | Close any window (works while typing) |
+
+## The history in the game
+
+Krasnopolye and its people are invented; the events around them are real. Each morning the newspaper (N) can bring an item, printed first in the official voice of the time (Pravda, the district, the Selsoviet, with a real slogan of the period) and then as it looks from the village. Items are dated to the real calendar of collectivization on the Lower Volga, from the January 1930 decree on the tempo of collectivization through "Dizzy with Success", the church bell campaigns, the Stalingrad Tractor Plant, the autumn procurement brigades, the Industrial Party trial and the 1931 drought. Some items are decisions for the Chairman (the dekulakization list, households leaving the kolkhoz, the bell, the search brigade) whose outcomes come back in later letters, greetings and conversation topics. The handbook (H) has a History tab of short background notes and further reading that unlock as the news arrives.
 
 ## How the code is laid out
 
@@ -39,6 +65,7 @@ src/engine/sim.js      Movement, corner-sliding collision, portals with cooldown
 src/engine/render.js   Clear -> ground cache -> soil -> Y-sorted entities -> world UI -> lighting -> weather
 src/engine/sprites.js  Procedural pixel art (no image assets)
 src/game/dialogue.js   Villager greetings, topics, daily banter choices, gift reactions, telegram generator
+src/game/history.js    Dated 1930-31 newspaper items and decisions, handbook history notes, history-aware dialogue
 src/game/*.js          Data, maps (9 zones), rules (pure transitions), save/load with hydration
 src/ui/*.jsx           Constructivist HUD plaques and modal windows
 ```
@@ -47,6 +74,9 @@ Design choices from the implementation plan:
 
 - High-frequency state (position, camera, keys, swing timers, particles) lives in refs; React re-renders only on discrete actions or at most every 200 ms.
 - Pointer math uses the drawn 3:2 rectangle inside the `object-fit: contain` canvas, so clicks land on the right tile at any window shape.
+- In-world text (name tags, action labels, floating numbers) is drawn on a second canvas at the screen's real resolution, so it stays sharp while the pixel art is upscaled.
+- Click-to-walk uses a breadth-first search over the zone's tiles, so it routes around rocks and fences. Drags queue every tile the pointer crosses.
+- A day runs 6:00 to midnight in about 9 real minutes (`MIN_PER_SEC` in `src/engine/constants.js`). Nights use a darkness layer with light pools cut out for windows, stoves and the chairman's lantern.
 - Every vertical thing (buildings, trees, debris, crops, villagers, animals, tractor, player) is sorted by its ground line each frame.
 - Doorways auto-enter when you walk into them, but only while moving toward them, after a 0.8 s cooldown, and you arrive one tile away from the return door, so there is no bounce-back.
 - Saves go to `localStorage` on sleep, every 30 s, and on tab close. Older saves are hydrated with defaults for any missing fields.

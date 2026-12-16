@@ -14,3 +14,10 @@ export function clientToCanvas(canvas, clientX, clientY) {
   const inside = x >= 0 && y >= 0 && x < VIEW_W && y < VIEW_H;
   return { x, y, inside };
 }
+
+// Where the drawn 3:2 image sits inside the element, in CSS pixels.
+export function viewRect(el) {
+  const r = el.getBoundingClientRect();
+  const scale = Math.min(r.width / VIEW_W, r.height / VIEW_H);
+  return { left: r.left + (r.width - VIEW_W * scale) / 2, top: r.top + (r.height - VIEW_H * scale) / 2, scale, width: r.width, height: r.height };
+}
