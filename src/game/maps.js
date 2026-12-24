@@ -1,6 +1,6 @@
 // Zone definitions. Tiles are single-character codes; objects are static props.
 // Tile codes: g grass, d farmland dirt, p path, w water, b pier boards, s sand,
-//             W wall, f wood floor, x fence, r rail
+//             W wall, f wood floor, x fence, r rail, m tall steppe meadow (mowable)
 export const SOLID_TILES = new Set(['w', 'W', 'x']);
 
 function grid(w, h, fill) {
@@ -73,17 +73,21 @@ function village() {
   rect(tiles, 10, 10, 1, 3, 'p');
   rect(tiles, 23, 10, 1, 3, 'p');
   rect(tiles, 14, 15, 1, 5, 'p');
-  treeBorder(objects, W, H, [{ x: 0, y: 13, w: 1, h: 2 }, { x: 39, y: 13, w: 1, h: 2 }]);
+  rect(tiles, 14, 20, 2, 6, 'p');           // south track to the steppe
+  rect(tiles, 26, 21, 1, 4, 'p');           // reading hut path
+  rect(tiles, 16, 23, 10, 1, 'p');
+  treeBorder(objects, W, H, [{ x: 0, y: 13, w: 1, h: 2 }, { x: 39, y: 13, w: 1, h: 2 }, { x: 14, y: 25, w: 2, h: 1 }]);
   building(objects, portals, { id: 'selpo', x: 7, y: 6, w: 7, h: 4, style: 'selpo', label: 'Selpo Cooperative', doorX: 10, to: 'selpo', spawn: null });
   building(objects, portals, { id: 'selsoviet', x: 19, y: 5, w: 9, h: 5, style: 'selsoviet', label: 'Selsoviet Hall', doorX: 23, to: 'selsoviet', spawn: null });
   objects.push({ type: 'house', x: 30, y: 5, w: 5, h: 4, style: 'isba', label: 'Sokolov house' });
   objects.push({ type: 'house', x: 7, y: 17, w: 5, h: 4, style: 'isba', label: 'Marfa\'s house' });
-  objects.push({ type: 'house', x: 27, y: 17, w: 5, h: 4, style: 'isba', label: 'Reading hut' });
+  building(objects, portals, { id: 'readinghut', x: 24, y: 17, w: 6, h: 4, style: 'readinghut', label: 'Reading Hut', doorX: 26, to: 'readinghut', spawn: null });
   objects.push({ type: 'well', x: 17, y: 17, w: 1, h: 1, label: 'Village Well', interact: 'refill' });
   objects.push({ type: 'tree', x: 4, y: 4, kind: 'birch' }, { type: 'tree', x: 35, y: 20, kind: 'birch' }, { type: 'tree', x: 20, y: 21, kind: 'pine' });
   objects.push({ type: 'banner', x: 16, y: 10, w: 2, h: 1, label: '«Вперёд к коллективу!»' });
   portals.push({ x: 0, y: 13, w: 1, h: 2, dir: 'left', to: 'farm', spawn: { x: 38.4, y: 14 }, label: 'To the Fields' });
   portals.push({ x: 39, y: 13, w: 1, h: 2, dir: 'right', to: 'mts', spawn: { x: 1.6, y: 12 }, label: 'To the MTS' });
+  portals.push({ x: 14, y: 25, w: 2, h: 1, dir: 'down', to: 'steppe', spawn: { x: 15, y: 1.6 }, label: 'To the Steppe' });
   return { id: 'village', label: 'Krasnopolye Village', w: W, h: H, tiles, objects, portals };
 }
 
@@ -124,6 +128,35 @@ function forest() {
   return { id: 'forest', label: 'Volga Forest & River', w: W, h: H, tiles, objects, portals };
 }
 
+// Open steppe south of the village: hay meadows, Ilya's khutor and apiary, an old kurgan.
+function steppe() {
+  const W = 40, H = 26;
+  const tiles = grid(W, H, 'g');
+  const objects = [], portals = [];
+  rect(tiles, 14, 0, 2, 9, 'p');            // track down from the village
+  rect(tiles, 9, 8, 7, 1, 'p');             // to Ilya's gate
+  rect(tiles, 9, 9, 1, 5, 'p');
+  rect(tiles, 16, 8, 13, 1, 'p');           // east to the kurgan
+  rect(tiles, 19, 11, 17, 3, 'm');          // hay meadows
+  rect(tiles, 22, 14, 14, 8, 'm');
+  rect(tiles, 2, 2, 10, 4, 'm');
+  rect(tiles, 18, 2, 6, 4, 'm');
+  // Ilya's yard: wattle fence round the khutor and hives
+  for (let x = 3; x <= 17; x++) { tiles[14][x] = 'x'; tiles[23][x] = 'x'; }
+  for (let y = 14; y <= 23; y++) { tiles[y][3] = 'x'; tiles[y][17] = 'x'; }
+  tiles[14][9] = 'p';                       // gate
+  rect(tiles, 9, 15, 1, 2, 'p');
+  treeBorder(objects, W, H, [{ x: 14, y: 0, w: 2, h: 1 }], 'birch');
+  objects.push({ type: 'house', x: 5, y: 15, w: 5, h: 4, style: 'isba', label: 'Ilya\'s khutor' });
+  for (const [x, y] of [[11, 20], [13, 20], [15, 20], [12, 22], [14, 22]]) objects.push({ type: 'hive', x, y, w: 1, h: 1, label: 'Ilya\'s hives', interact: 'ilyahive' });
+  objects.push({ type: 'kurgan', x: 28, y: 3, w: 5, h: 3, label: 'Kurgan (ancient burial mound)', interact: 'kurgan' });
+  objects.push({ type: 'stonebaba', x: 30, y: 2, w: 1, h: 1, label: 'Stone baba' });
+  objects.push({ type: 'haystack', x: 33, y: 9, w: 2, h: 2, label: 'Haystack' });
+  objects.push({ type: 'tree', x: 6, y: 9, kind: 'birch' }, { type: 'tree', x: 25, y: 23, kind: 'birch' }, { type: 'tree', x: 37, y: 6, kind: 'pine' });
+  portals.push({ x: 14, y: 0, w: 2, h: 1, dir: 'up', to: 'village', spawn: { x: 15, y: 23.6 }, label: 'To Krasnopolye' });
+  return { id: 'steppe', label: 'Volga Steppe', w: W, h: H, tiles, objects, portals };
+}
+
 export function mulberry(a) {
   return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
@@ -153,8 +186,10 @@ function buildInteriors(outdoor) {
   barn.objects.push(
     { type: 'trough', x: 2, y: 2, w: 4, h: 1, label: 'Feed Trough', interact: 'feed' },
     { type: 'trough', x: 10, y: 2, w: 4, h: 1, label: 'Feed Trough', interact: 'feed' },
+    { type: 'granary', x: 1, y: 3, w: 2, h: 2, label: 'Kolkhoz Granary', interact: 'granary' },
     { type: 'haybale', x: 1, y: 7, w: 1, h: 1, label: 'Hay' },
     { type: 'haybale', x: 14, y: 7, w: 1, h: 1, label: 'Hay' },
+    { type: 'dungheap', x: 14, y: 3, w: 1, h: 1, label: 'Manure heap', interact: 'manure' },
   );
   const selpo = mk('selpo', 14, 9, 'Selpo Cooperative Store', 'village');
   selpo.objects.push(
@@ -168,6 +203,7 @@ function buildInteriors(outdoor) {
     { type: 'banner', x: 7, y: 1, w: 4, h: 1, label: 'Banner' },
     { type: 'bench', x: 3, y: 7, w: 4, h: 1, label: 'Bench' },
     { type: 'bench', x: 11, y: 7, w: 4, h: 1, label: 'Bench' },
+    { type: 'noticeboard', x: 14, y: 1, w: 2, h: 1, label: 'Requests board', interact: 'board' },
   );
   const workshop = mk('workshop', 16, 10, 'MTS Workshop', 'mts');
   workshop.objects.push(
@@ -175,10 +211,18 @@ function buildInteriors(outdoor) {
     { type: 'engine', x: 2, y: 2, w: 2, h: 2, label: 'Spare engine block' },
     { type: 'barrels', x: 13, y: 6, w: 2, h: 1, label: 'Drums' },
   );
-  return { isba, barn, selpo, selsoviet, workshop };
+  const readinghut = mk('readinghut', 14, 9, 'Reading Hut · Изба-читальня', 'village');
+  readinghut.objects.push(
+    { type: 'blackboard', x: 5, y: 1, w: 4, h: 1, label: 'Blackboard' },
+    { type: 'bookshelf', x: 1, y: 1, w: 3, h: 1, label: 'Pamphlets and primers', interact: 'study' },
+    { type: 'bookshelf', x: 10, y: 1, w: 3, h: 1, label: 'Pamphlets and primers', interact: 'study' },
+    { type: 'bench', x: 2, y: 5, w: 4, h: 1, label: 'Bench' },
+    { type: 'bench', x: 8, y: 5, w: 4, h: 1, label: 'Bench' },
+  );
+  return { isba, barn, selpo, selsoviet, workshop, readinghut };
 }
 
-const outdoor = { farm: farm(), village: village(), mts: mts(), forest: forest() };
+const outdoor = { farm: farm(), village: village(), mts: mts(), forest: forest(), steppe: steppe() };
 export const ZONES = { ...outdoor, ...buildInteriors(outdoor) };
 
 // Precompute static collision grids.
