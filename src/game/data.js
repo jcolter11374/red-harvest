@@ -54,7 +54,7 @@ export const SKILL_XP = [0, 40, 110, 220, 400]; // xp needed for levels 1-5
 export const SKILLS = {
   farming:   { name: 'Farming',   ru: 'Земледелие', perks: ['Tilling costs 1 energy', 'Double harvests 10% more often', 'Sowing saves the seed 20% of the time', 'Fresh sowings start a day grown'] },
   husbandry: { name: 'Husbandry', ru: 'Животноводство', perks: ['Filling the troughs costs no energy', 'Animals give double from 4 affection, not 6', 'Cows leave twice the manure', 'Hives fill a day faster'] },
-  fishing:   { name: 'Fishing',   ru: 'Рыбалка', perks: ['Fewer fish get away', 'Pike bite more often', 'Casting costs 2 energy', 'Sterlet twice as common'] },
+  fishing:   { name: 'Fishing',   ru: 'Рыбалка', perks: ['Bites last longer', 'Pike bite more often', 'Casting costs 2 energy', 'Sterlet twice as common'] },
   foraging:  { name: 'Foraging',  ru: 'Собирательство', perks: ['Chopping a tree gives 3 wood', 'Finds sometimes come in pairs', 'Mowing gives 2 hay', 'Luckier digs at the kurgan'] },
 };
 

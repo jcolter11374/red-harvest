@@ -1,9 +1,9 @@
 // Layered renderer: clear -> ground cache -> soil & crops -> Y-sorted entities ->
 // world UI (reticle, badges, floaters) -> lighting -> weather -> transition fade.
-import { TILE, VIEW_W, VIEW_H } from './constants.js';
+import { TILE, view } from './constants.js';
 import { ZONES } from '../game/maps.js';
 import { NPCS } from '../game/data.js';
-import { hoverInfo } from './sim.js';
+import { hoverInfo, goalPoint } from './sim.js';
 import { R, drawTile, drawCharacter, drawAnimal, drawTractor, drawTree, drawDebris, drawCrop, drawForage, drawBuilding, drawProp, drawMeadow } from './sprites.js';
 import { meadowGrown } from '../game/actions.js';
 
@@ -11,7 +11,7 @@ export function createRenderer(canvas, textCanvas) {
   const c = canvas.getContext('2d');
   c.imageSmoothingEnabled = false;
   const light = document.createElement('canvas');
-  light.width = VIEW_W; light.height = VIEW_H;
+  light.width = view.w; light.height = view.h;
   return {
     c, cacheKey: null, cache: null, weather: [],
     light, lc: light.getContext('2d'),
@@ -49,6 +49,7 @@ export function darknessAt(minute, indoor) {
 
 export function render(r, sim, g) {
   const { c } = r;
+  if (r.light.width !== view.w || r.light.height !== view.h) { r.light.width = view.w; r.light.height = view.h; }
   const zone = ZONES[g.player.zone];
   const season = g.time.season;
   const t = sim.t;
@@ -60,13 +61,13 @@ export function render(r, sim, g) {
   // 1. clear every frame (no smearing)
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.fillStyle = '#0c0a09';
-  c.fillRect(0, 0, VIEW_W, VIEW_H);
+  c.fillRect(0, 0, view.w, view.h);
   c.save();
   c.translate(-camX, -camY);
 
   // visible tile range
-  const x0 = Math.max(0, Math.floor(camX / TILE) - 1), x1 = Math.min(zone.w - 1, Math.ceil((camX + VIEW_W) / TILE) + 1);
-  const y0 = Math.max(0, Math.floor(camY / TILE) - 1), y1 = Math.min(zone.h - 1, Math.ceil((camY + VIEW_H) / TILE) + 2);
+  const x0 = Math.max(0, Math.floor(camX / TILE) - 1), x1 = Math.min(zone.w - 1, Math.ceil((camX + view.w) / TILE) + 1);
+  const y0 = Math.max(0, Math.floor(camY / TILE) - 1), y1 = Math.min(zone.h - 1, Math.ceil((camY + view.h) / TILE) + 2);
 
   // 2. ground
   c.drawImage(groundCache(r, zone, season), 0, 0);
@@ -105,7 +106,7 @@ export function render(r, sim, g) {
   for (const o of zone.objects) {
     if (o.ground) continue;
     const footY = (o.y + (o.h || 1)) * TILE - (o.type === 'banner' && zone.indoor ? 32 : 0);
-    if ((o.x + (o.w || 1)) * TILE < camX - 32 || o.x * TILE > camX + VIEW_W + 32 || footY < camY - 8 || footY - 80 > camY + VIEW_H) continue;
+    if ((o.x + (o.w || 1)) * TILE < camX - 32 || o.x * TILE > camX + view.w + 32 || footY < camY - 8 || footY - 80 > camY + view.h) continue;
     if (o.type === 'tree') {
       const stump = zone.id === 'forest' && g.chopped[`forest:${o.x},${o.y}`] === g.dayIndex;
       list.push({ y: footY - 1, d: () => drawTree(c, o, season, t, stump) });
@@ -188,6 +189,13 @@ export function render(r, sim, g) {
     if (Math.hypot(a.x - p.x, a.y - p.y) < 3.2) r.texts.push({ kind: 'tag', x: a.x * TILE, y: a.y * TILE - 30, text: NPCS[id].short, fg: '#f1e4c0', bg: '#141210', border: '#d4af37' });
   }
   const hi = hoverInfo(sim, g);
+  if (!hi && !sim.paused && sim.aim?.ctx) {
+    // no pointer on the field: mark the tile the Act button or E key would work
+    const { tx, ty, ctx } = sim.aim;
+    reticle(c, tx * TILE, ty * TILE, ctx.info ? '#7fb3d5' : ctx.ok ? '#f1c40f' : '#c0392b', t);
+    // on a phone the button carries the label; what a plot says shows once things are quiet
+    if (ctx.info ? !sim.moving && !sim.floaters.length : !sim.touch) r.texts.push({ kind: 'tag', x: tx * TILE + 8, y: ty * TILE - 6, text: ctx.label, fg: ctx.ok ? '#f1c40f' : '#f1e4c0', bg: '#141210', border: ctx.ok ? '#d4af37' : '#5a6a7a' });
+  }
   if (hi && !sim.paused) {
     const { tx, ty, ctx, inReach } = hi;
     const good = ctx && !ctx.info && ctx.ok && inReach;
@@ -198,6 +206,8 @@ export function render(r, sim, g) {
       r.texts.push({ kind: 'tag', x: tx * TILE + 8, y: ty * TILE - 6, text: label, fg: good ? '#f1c40f' : '#f1e4c0', bg: good ? '#141210' : '#2a1410', border: good ? '#d4af37' : '#8b251a' });
     }
   }
+  if (sim.fishing) drawFishing(r, c, sim, g, t);
+  if (sim.goal && !sim.paused) drawGoalMarker(r, c, sim, g, t, camX, camY);
   for (const f of sim.floaters) r.texts.push({ kind: 'float', x: f.x * TILE, y: f.y * TILE - 8, text: f.text, fg: f.color, alpha: Math.min(1, (f.life - f.t) * 2.5) });
   c.restore();
 
@@ -205,13 +215,13 @@ export function render(r, sim, g) {
   if (dark > 0.01) {
     const { lc } = r;
     lc.globalCompositeOperation = 'source-over';
-    lc.clearRect(0, 0, VIEW_W, VIEW_H);
+    lc.clearRect(0, 0, view.w, view.h);
     lc.fillStyle = zone.indoor ? `rgba(18, 12, 8, ${dark})` : `rgba(6, 9, 30, ${dark})`;
-    lc.fillRect(0, 0, VIEW_W, VIEW_H);
+    lc.fillRect(0, 0, view.w, view.h);
     const lights = [];
     const light = (wx, wy, rad, a) => {
       const sx = wx - camX, sy = wy - camY;
-      if (sx < -rad || sy < -rad || sx > VIEW_W + rad || sy > VIEW_H + rad) return;
+      if (sx < -rad || sy < -rad || sx > view.w + rad || sy > view.h + rad) return;
       lights.push([sx, sy, rad, a]);
     };
     for (const o of zone.objects) {
@@ -241,14 +251,14 @@ export function render(r, sim, g) {
   if (!zone.indoor) drawWeather(r, c, g, t, night);
 
   // 8. zone transition fade
-  if (sim.fade > 0) { c.save(); c.globalAlpha = sim.fade; c.fillStyle = '#0c0a09'; c.fillRect(0, 0, VIEW_W, VIEW_H); c.restore(); }
+  if (sim.fade > 0) { c.save(); c.globalAlpha = sim.fade; c.fillStyle = '#0c0a09'; c.fillRect(0, 0, view.w, view.h); c.restore(); }
 
   // 9. sharp text layer
   drawTexts(r, camX, camY, 1 - sim.fade);
 }
 
-// Draw queued world text at native resolution on the overlay canvas, matching the
-// letterboxed position of the game canvas underneath it.
+// Draw queued world text at native resolution on the overlay canvas, which covers the
+// same area as the game canvas underneath it.
 function drawTexts(r, camX, camY, fadeAlpha) {
   const { tc, textCanvas: el, texts } = r;
   r.texts = [];
@@ -262,15 +272,17 @@ function drawTexts(r, camX, camY, fadeAlpha) {
   tc.clearRect(0, 0, bw, bh);
   r.textDirty = texts.length > 0;
   if (!texts.length) return;
-  const scale = Math.min(cw / VIEW_W, ch / VIEW_H);
-  const offX = (cw - VIEW_W * scale) / 2, offY = (ch - VIEW_H * scale) / 2;
+  const scale = view.scale;
   tc.setTransform(dpr, 0, 0, dpr, 0, 0);
   // text grows with the view but stays in a readable band
   const fs = Math.max(11, Math.min(16, scale * 4.6));
   tc.font = `700 ${fs}px "JetBrains Mono", ui-monospace, monospace`;
   tc.textAlign = 'center'; tc.textBaseline = 'middle';
   for (const t of texts) {
-    const sx = Math.round(offX + (t.x - camX) * scale), sy = Math.round(offY + (t.y - camY) * scale);
+    const half = tc.measureText(t.text).width / 2 + fs * 0.6;
+    // keep words on the screen when their tile is at its edge
+    const sx = Math.round(Math.max(half, Math.min(cw - half, (t.x - camX) * scale)));
+    const sy = Math.round(Math.max(fs + view.padT * scale, (t.y - camY) * scale));
     tc.globalAlpha = (t.alpha ?? 1) * fadeAlpha;
     if (t.kind === 'tag') {
       const w = Math.ceil(tc.measureText(t.text).width + fs * 1.1), h = Math.round(fs * 1.6);
@@ -284,6 +296,40 @@ function drawTexts(r, camX, camY, fadeAlpha) {
     }
   }
   tc.globalAlpha = 1;
+}
+
+// The line, the float, and the moment to strike.
+function drawFishing(r, c, sim, g, t) {
+  const f = sim.fishing, bite = f.t >= f.biteAt;
+  const fx = f.tx * TILE + 8, fy = f.ty * TILE + 8 + (bite ? 3 + Math.sin(t * 40) : Math.sin(t * 3));
+  const hx = g.player.x * TILE + (g.player.facing === 'left' ? -9 : g.player.facing === 'right' ? 9 : 5), hy = g.player.y * TILE - 22;
+  c.save();
+  c.strokeStyle = 'rgba(241,228,192,0.7)'; c.lineWidth = 0.7;
+  c.beginPath(); c.moveTo(hx, hy); c.quadraticCurveTo((hx + fx) / 2, Math.max(hy, fy) - (bite ? 10 : 2), fx, fy); c.stroke();
+  c.restore();
+  R(c, fx - 1, fy - 2, 3, 2, '#c0392b'); R(c, fx - 1, fy, 3, 2, '#f1e4c0');
+  if (bite) r.texts.push({ kind: 'tag', x: g.player.x * TILE, y: g.player.y * TILE - 40, text: 'BITE! Pull!', fg: '#141210', bg: '#f1c40f', border: '#c0392b' });
+}
+
+// A bobbing arrow over the current goal, or at the edge of the screen pointing toward it.
+function drawGoalMarker(r, c, sim, g, t, camX, camY) {
+  const at = goalPoint(sim, g);
+  if (!at) return;
+  const x = at.x * TILE, y = at.y * TILE;
+  const l = camX + 12, rt = camX + view.w - 12, tp = camY + view.padT + 14, bt = camY + view.h - view.padB - 12;
+  c.save();
+  if (x > l && x < rt && y > tp && y < bt + 8) {
+    const by = Math.round(y - 14 + Math.sin(t * 5) * 2);
+    c.translate(Math.round(x), by);
+  } else {
+    c.translate(Math.round(Math.max(l, Math.min(rt, x))), Math.round(Math.max(tp, Math.min(bt, y))));
+    c.rotate(Math.atan2(y - (camY + view.h / 2), x - (camX + view.w / 2)) - Math.PI / 2);
+  }
+  for (const [col, k] of [['#141210', 1], ['#f1c40f', 0]]) {
+    c.fillStyle = col;
+    c.beginPath(); c.moveTo(-6 - k * 1.5, -5 - k); c.lineTo(6 + k * 1.5, -5 - k); c.lineTo(0, 5 + k * 2); c.closePath(); c.fill();
+  }
+  c.restore();
 }
 
 function reticle(c, x, y, col, t) {
@@ -301,17 +347,17 @@ function drawWeather(r, c, g, t, night) {
   const want = w === 'rain' ? 120 : w === 'snow' ? 90 : season === 'spring' ? 14 : season === 'autumn' ? 18 : season === 'summer' && night ? 16 : 0;
   const kind = w === 'rain' ? 'rain' : w === 'snow' ? 'snow' : season === 'spring' ? 'petal' : season === 'autumn' ? 'leaf' : 'firefly';
   if (r.weatherKind !== kind) { r.weather = []; r.weatherKind = kind; }
-  while (r.weather.length < want) r.weather.push({ x: Math.random() * VIEW_W, y: Math.random() * VIEW_H, s: Math.random(), p: Math.random() * 6 });
+  while (r.weather.length < want) r.weather.push({ x: Math.random() * view.w, y: Math.random() * view.h, s: Math.random(), p: Math.random() * 6 });
   r.weather.length = Math.min(r.weather.length, want);
   c.save();
-  if (w === 'rain' || w === 'overcast') { c.fillStyle = 'rgba(40,50,70,0.18)'; c.fillRect(0, 0, VIEW_W, VIEW_H); }
+  if (w === 'rain' || w === 'overcast') { c.fillStyle = 'rgba(40,50,70,0.18)'; c.fillRect(0, 0, view.w, view.h); }
   for (const q of r.weather) {
     if (kind === 'rain') { q.y += 7; q.x -= 2; c.fillStyle = 'rgba(170,200,230,0.55)'; c.fillRect(Math.round(q.x), Math.round(q.y), 1, 5); }
     else if (kind === 'snow') { q.y += 0.5 + q.s * 0.6; q.x += Math.sin(t + q.p) * 0.3; c.fillStyle = '#fff'; c.fillRect(Math.round(q.x), Math.round(q.y), q.s > 0.6 ? 2 : 1, q.s > 0.6 ? 2 : 1); }
     else if (kind === 'petal' || kind === 'leaf') { q.y += 0.35 + q.s * 0.3; q.x += Math.sin(t * 1.5 + q.p) * 0.6 + 0.2; c.fillStyle = kind === 'petal' ? '#f5c6d6' : q.s > 0.5 ? '#d35400' : '#e6b422'; c.fillRect(Math.round(q.x), Math.round(q.y), 2, 1); }
     else { q.x += Math.sin(t + q.p) * 0.3; q.y += Math.cos(t * 0.8 + q.p) * 0.3; c.globalAlpha = 0.5 + 0.5 * Math.sin(t * 3 + q.p); c.fillStyle = '#f7f78a'; c.fillRect(Math.round(q.x), Math.round(q.y), 1, 1); c.globalAlpha = 1; }
-    if (q.y > VIEW_H) { q.y = -5; q.x = Math.random() * (VIEW_W + 40); }
-    if (q.x < -5) q.x = VIEW_W + 4; if (q.x > VIEW_W + 5) q.x = -4;
+    if (q.y > view.h) { q.y = -5; q.x = Math.random() * (view.w + 40); }
+    if (q.x < -5) q.x = view.w + 4; if (q.x > view.w + 5) q.x = -4;
   }
   c.restore();
 }

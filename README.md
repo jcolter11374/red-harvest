@@ -43,13 +43,21 @@ npm run build        # static files in dist/
 | --- | --- |
 | WASD / Arrows | Move (Shift sprints, R toggles sprint) |
 | Click / click-and-drag | Act on the highlighted tile: till, water, sow, harvest, clear rows. Out of reach, the chairman walks over first, so a drag works a whole row |
-| Touch (phones, tablets) | Joystick bottom-left, Act / Eat / Run buttons bottom-right; tap a tile to walk there and act. Play in landscape |
-| E / Space | Act on the tile you face, talk to the nearest villager, enter doorways |
-| F | Eat the selected food |
+| Touch (phones, tablets) | Upright or sideways. Joystick on the left, Act / Eat / Run on the right; the Act button says what it will do. Hold Act while walking to work a row, or tap a tile to walk there and act |
+| E / Space | Act on the tile you face, talk to the nearest villager, enter doorways. Hold to keep working as you walk |
+| F | Eat the selected food, or the cheapest food you carry |
 | 1-0 / mouse wheel | Choose belt slot |
 | I / G / N / M / H | Backpack, Gosplan telegraph, newspaper, map, handbook |
 | V | Cycle visual filter (Crisp, 1930s Film, CRT) |
 | Esc | Close any window (works while typing) |
+
+The right tool comes out by itself: tap a rock with the hoe selected and the pickaxe breaks it. With seeds selected, working a tile three times tills, sows and waters it.
+
+## What to do next
+
+A new game opens with a short briefing and a guided first few days. After that the same goal strip suggests the most useful job for the state of the farm (dry plots, ripe crops, a thin granary, a plan that will fall short). A yellow arrow points to it, and Go walks the chairman there, across areas if need be. Goals can be turned off in the menu or the Handbook.
+
+Fishing: cast, wait for the float to dip, then act again before the bite ends.
 
 ## The history in the game
 
@@ -65,29 +73,30 @@ src/engine/sim.js      Movement, corner-sliding collision, portals with cooldown
 src/engine/render.js   Clear -> ground cache -> soil -> Y-sorted entities -> world UI -> lighting -> weather
 src/engine/sprites.js  Procedural pixel art (no image assets)
 src/game/dialogue.js   Villager greetings, topics, daily banter choices, gift reactions, telegram generator
+src/game/goals.js      The guided first days, everyday advice, and the route to a goal
 src/game/history.js    Dated 1930-31 newspaper items and decisions, handbook history notes, history-aware dialogue
 src/game/*.js          Data, maps (9 zones), rules (pure transitions), save/load with hydration
-src/ui/*.jsx           Constructivist HUD plaques and modal windows
+src/ui/*.jsx           HUD plaques (desktop), CompactHUD and TouchControls (phones, small windows), modal windows
 ```
 
 Design choices from the implementation plan:
 
 - High-frequency state (position, camera, keys, swing timers, particles) lives in refs; React re-renders only on discrete actions or at most every 200 ms.
-- Pointer math uses the drawn 3:2 rectangle inside the `object-fit: contain` canvas, so clicks land on the right tile at any window shape.
+- The canvas fills the window at any shape (`fitView` in `src/engine/constants.js`). Large windows show about 30x20 tiles; small ones zoom in so a tile stays about 30 CSS pixels, and the camera keeps clear of the HUD.
 - In-world text (name tags, action labels, floating numbers) is drawn on a second canvas at the screen's real resolution, so it stays sharp while the pixel art is upscaled.
 - Click-to-walk uses a breadth-first search over the zone's tiles, so it routes around rocks and fences. Drags queue every tile the pointer crosses.
 - A day runs 6:00 to midnight in about 9 real minutes (`MIN_PER_SEC` in `src/engine/constants.js`). Nights use a darkness layer with light pools cut out for windows, stoves and the chairman's lantern.
 - Every vertical thing (buildings, trees, debris, crops, villagers, animals, tractor, player) is sorted by its ground line each frame.
 - Doorways auto-enter when you walk into them, but only while moving toward them, after a 0.8 s cooldown, and you arrive one tile away from the return door, so there is no bounce-back.
-- Saves go to `localStorage` on sleep, every 30 s, and on tab close. Older saves are hydrated with defaults for any missing fields.
+- Saves go to `localStorage` on sleep, every 30 s, when the tab is hidden, and on close. Older saves are hydrated with defaults for any missing fields.
 
 ## Manual verification checklist
 
 1. **Movement**: hold a direction and sprint; motion is smooth with no stutter. Alt-tab while holding a key, come back: the Chairman is not still walking.
 2. **Collision**: walk diagonally into a fence post or tree; you slide around it instead of sticking.
-3. **Pointer accuracy**: resize the window to very wide, then very tall. Hover tiles at the edges of the field; the gold corner reticle sits exactly on the tile under the cursor.
+3. **Pointer accuracy**: resize the window to very wide, then very tall. Hover tiles at the edges of the window; the gold corner reticle sits exactly on the tile under the cursor.
 4. **Farming**: select the hoe and drag across the field to till a row; swing animations show at once. Sow seeds (slot 6), water (slot 2), sleep, and confirm the plots grew.
-5. **Debris**: rocks need the pickaxe, stumps the axe, weeds the sickle or hoe; the badge says "Need ..." otherwise.
+5. **Debris**: rocks need the pickaxe, stumps the axe, weeds the sickle or hoe; the right one is used whichever is selected.
 6. **Doorways**: walk out of the Isba, then stand still for two seconds just outside: you stay outside. Walk back in and out of every building.
 7. **Depth**: walk behind the Isba, barn and forest trees; the player is hidden behind them and drawn in front when below them.
 8. **Labels and HUD**: the calendar shows the right zone name in every interior; the top strip does not overlap the corner plaques; the hotbar tooltip shows price and energy.

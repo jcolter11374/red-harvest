@@ -84,7 +84,8 @@ export default function MapCanvas({ g, sim }) {
             label(short, (zx + o.x + o.w / 2) * s, (zy + o.y + o.h + 0.9) * s, fs - 1, '#f1e4c0', false);
           }
         }
-        label(z.label.toUpperCase(), (zx + z.w / 2) * s, (zy + 1.6) * s, fs + 1, '#f1c40f');
+        const title = s < 4 ? { farm: 'Fields', village: 'Krasnopolye', mts: 'MTS', forest: 'Forest', steppe: 'Steppe' }[id] : z.label; // narrow phones
+        label(title.toUpperCase(), (zx + z.w / 2) * s, (zy + 1.6) * s, fs + 1, '#f1c40f');
       }
       label('Pier', (LAYOUT.forest[0] + 19) * s, (LAYOUT.forest[1] + 22.5) * s, fs - 1, '#f1e4c0', false);
 

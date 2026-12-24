@@ -1,9 +1,10 @@
 // Persistent game state: creation, save, and backward-compatible hydration.
 import { NPCS, SEASON_QUOTA, HOTBAR_SIZE, START_GRANARY } from './data.js';
 import { mulberry } from './maps.js';
+import { GUIDE } from './goals.js';
 
 export const SAVE_KEY = 'redHarvest.save.v2';
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 function initialDebris() {
   const rng = mulberry(1930);
@@ -59,6 +60,8 @@ export function newGame() {
     history: { received: [], read: [], choices: {}, outcomes: {}, skipped: [] }, // see game/history.js
     visualFilter: 'crisp',
     sprintToggle: false,
+    guide: { done: [], flags: {}, intro: false }, // the opening and the guided first days, see game/goals.js
+    hideGoals: false,
     stats: { daysPlayed: 1, hungerDaysTotal: 0, seasonsFailed: 0, cropsLostToCrows: 0, requisitioned: 0 },
     ending: null,   // { id, final, seen } once the year is judged or the game is lost
     log: [],
@@ -90,6 +93,8 @@ export function loadGame() {
     const g = hydrate(newGame(), saved);
     // v3 added a granary the village eats from; old saves had an unused 0
     if ((saved.version || 0) < 3) g.kolkhoz.granary = Math.max(g.kolkhoz.granary || 0, START_GRANARY);
+    // v5 added the guided first days; a village already up and running doesn't need them
+    if ((saved.version || 0) < 5) { g.guide.intro = true; if (g.dayIndex > 2) g.guide.done = GUIDE.map(s => s.id); }
     g.version = SAVE_VERSION;
     return g;
   } catch (e) {

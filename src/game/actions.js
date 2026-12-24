@@ -41,7 +41,11 @@ export function removeItem(g, id, qty = 1) {
   }
   return true;
 }
-export const selectedItem = g => g.hotbar[g.player.selected];
+// The engine can lend the right tool for one action (tap a rock with the hoe out and the pickaxe
+// does the job) without changing what the player has selected.
+let lent = null;
+export function withTool(id, fn) { lent = { id, qty: 1 }; try { return fn(); } finally { lent = null; } }
+export const selectedItem = g => lent || g.hotbar[g.player.selected];
 
 function spend(g, cost) {
   if (g.player.energy < cost) return false;
@@ -250,19 +254,28 @@ export function study(g, skill) {
   gainXp(g, skill, n);
   return { ok: true, sfx: 'blip', msg: `An hour of reading: +${n} ${SKILLS[skill].name} experience` };
 }
-export function fish(g) {
+// Casting costs the energy; the engine then waits for a bite, and landFish runs only if the
+// player pulls in time.
+export function castLine(g) {
   if (!spend(g, hasPerk(g, 'fishing', 4) ? 2 : 4)) return fail('Too tired');
+  gainXp(g, 'fishing', 1);
+  return { ok: true, sfx: 'splash', cast: true };
+}
+// Seconds a bite lasts before the fish is gone.
+export const biteWindow = g => 0.9 + (hasPerk(g, 'fishing', 2) ? 0.35 : 0) + (g.unlocks.gifts.includes('pyotr') ? 0.25 : 0);
+export function landFish(g) {
   const r = Math.random();
   const lure = g.unlocks.gifts.includes('pyotr');
   const st = 0.05 * (hasPerk(g, 'fishing', 5) ? 2 : 1) + (lure ? 0.03 : 0);
   const pk = st + 0.25 + (hasPerk(g, 'fishing', 3) ? 0.1 : 0);
-  const any = 0.75 + (hasPerk(g, 'fishing', 2) ? 0.1 : 0) + (lure ? 0.05 : 0);
-  const fishId = r < st ? 'sterlet' : r < pk ? 'pike' : r < any ? 'perch' : null;
-  gainXp(g, 'fishing', 1);
-  if (!fishId) return { ok: true, sfx: 'splash', float: 'Nothing bit...' };
+  const fishId = r < st ? 'sterlet' : r < pk ? 'pike' : 'perch';
   gainXp(g, 'fishing', fishId === 'sterlet' ? 6 : 2);
   addItem(g, fishId, 1);
   return { ok: true, sfx: 'catch', float: `Caught a ${ITEMS[fishId].name}!` };
+}
+// What to eat when no food is selected: the cheapest thing in the bags.
+export function pantryPick(g) {
+  return [...g.hotbar, ...g.backpack].filter(s => s && ITEMS[s.id].energy).sort((a, b) => ITEMS[a.id].price - ITEMS[b.id].price)[0]?.id;
 }
 export function eat(g, id) {
   const it = ITEMS[id];
@@ -308,6 +321,7 @@ export function buy(g, id, qty = 1) {
   const cost = ITEMS[id].price * qty;
   if (g.player.rubles < cost) return fail('Not enough rubles');
   g.player.rubles -= cost; addItem(g, id, qty);
+  if (ITEMS[id].kind === 'seed') g.guide.flags.seeds = true;
   return { ok: true, sfx: 'coin', msg: `Bought ${qty} ${ITEMS[id].name}` };
 }
 export function sell(g, id, qty = 1) {
@@ -321,7 +335,7 @@ export function deliver(g, id, qty = 1) {
   if (ITEMS[id]?.kind !== 'crop') return fail('Only harvested crops count toward the Plan');
   if (!removeItem(g, id, qty)) return fail('Not enough');
   const poods = CROPS[id].poods * qty;
-  g.kolkhoz.delivered += poods;
+  g.kolkhoz.delivered += poods; g.guide.flags.delivered = true;
   g.player.trudodni += poods;
   g.player.rubles += PROCUREMENT_PER_POOD * poods; // state procurement price, deliberately low
   return { ok: true, sfx: 'deliver', msg: `Delivered ${poods} pood${poods > 1 ? 's' : ''} to the State` };
@@ -330,7 +344,7 @@ export function storeGranary(g, id, qty = 1) {
   const food = CROPS[id]?.food;
   if (!food) return fail(CROPS[id] ? `${CROPS[id].name} is an industrial crop: the village can't eat it` : 'Only food crops go in the granary');
   if (!removeItem(g, id, qty)) return fail('Not enough');
-  g.kolkhoz.granary += food * qty;
+  g.kolkhoz.granary += food * qty; g.guide.flags.stored = true;
   g.player.trudodni += 0.5 * qty;
   g.kolkhoz.solidarity += 0.1 * qty;
   return { ok: true, sfx: 'feed', msg: `+${food * qty} rations in the kolkhoz granary` };

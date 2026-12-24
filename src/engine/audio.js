@@ -47,6 +47,7 @@ const SFX = {
   cook: () => { noise(0.3, 0.04); tone(440, 0.15, 'triangle', 0.04, 0, 0.2); },
   craft: () => { noise(0.05, 0.1); noise(0.05, 0.1, 0.12); tone(500, 0.1, 'square', 0.04, 0, 0.24); },
   splash: () => noise(0.3, 0.06),
+  bite: () => { noise(0.08, 0.08); tone(1040, 0.07, 'square', 0.05); tone(1040, 0.07, 'square', 0.05, 0, 0.12); },
   catch: () => { noise(0.2, 0.06); tone(880, 0.15, 'square', 0.04, 220, 0.15); },
   sleep: () => [392, 330, 262].forEach((f, i) => tone(f, 0.3, 'sine', 0.05, 0, i * 0.25)),
   engine: () => { tone(60, 0.5, 'sawtooth', 0.05, 40); },

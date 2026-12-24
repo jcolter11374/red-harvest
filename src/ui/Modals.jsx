@@ -6,7 +6,7 @@ import { drawCharacter } from '../engine/sprites.js';
 import { greeting, availableTopics, topicLine, lockedTopicCount, todaysBanter, answerBanter, GIFT_LINES, FRIEND_GIFT_LINES, composeTelegram } from '../game/dialogue.js';
 import ItemIcon from './ItemIcon.jsx';
 import MapCanvas from './MapCanvas.jsx';
-import { HISTORY_NOTES, ALWAYS_NOTES, FURTHER_READING, historyEvent, chooseHistory, markRead, ensureHistory } from '../game/history.js';
+import { HISTORY_NOTES, ALWAYS_NOTES, FURTHER_READING, historyEvent, chooseHistory, markRead, ensureHistory, unreadHistory, openDecisions } from '../game/history.js';
 
 function Frame({ title, sub, onClose, children, wide, noClose }) {
   return (
@@ -466,6 +466,69 @@ function Ending({ ui, close }) {
   );
 }
 
+// ---------------- the opening ----------------
+function Intro({ ui, close }) {
+  const { g } = ui;
+  const start = () => { g.guide.intro = true; ui.sfx('fanfare'); ui.notify(true); close(); };
+  return (
+    <Frame title="Red Harvest" sub="Krasnopolye, Lower Volga · Spring 1930" onClose={start} noClose>
+      <div className="intro">
+        <p>The district has made you Chairman of the kolkhoz “Dawn of October”. The last one lasted four months.</p>
+        <p>You have a stony field, two cows, two hens, a tractor that does not run, and a village that has not decided about you yet.</p>
+        <ul>
+          <li><b>The State</b> wants 35 poods of crops on the red wagon by day 14.</li>
+          <li><b>The village</b> eats from the barn granary every night.</li>
+          <li><b>You</b> have one harvest to satisfy both.</li>
+        </ul>
+        <p className="dim">{ui.layout.touch
+          ? 'Drag the stick to walk and press Act, or tap where you want to go and what you want done. Hold Act while walking to work a whole row.'
+          : 'Walk with WASD or the arrows and press E to act, or click where you want to go and what you want done. Drag to work a whole row.'} The yellow arrow shows what to do next.</p>
+        <button className="primary" onClick={start}>Take up the post</button>
+      </div>
+    </Frame>
+  );
+}
+
+// ---------------- the menu on small screens ----------------
+function Menu({ ui, close }) {
+  const { g } = ui, p = g.player, kz = g.kolkhoz;
+  const unread = g.telegrams.filter(t => !t.read).length;
+  const news = openDecisions(g) ? '!' : unreadHistory(g);
+  const open = name => ui.setModal({ name, data: {} });
+  return (
+    <Frame title="Kolkhoz Dawn of October" sub={`${ZONES[p.zone].label} · tomorrow ${g.forecast}`} onClose={close} wide>
+      <div className="menu-grid">
+        {[['backpack', 'Backpack'], ['gosplan', 'Gosplan', unread], ['newspaper', 'Newspaper', news], ['map', 'Map'], ['handbook', 'Handbook']].map(([id, label, badge]) => (
+          <button key={id} onClick={() => open(id)}>{label}{badge ? <span className="badge">{badge}</span> : null}</button>
+        ))}
+      </div>
+      <div className="menu-stats">
+        <div><span>Granary</span><b className={kz.hungerDays ? 'warn' : ''}>{kz.hungerDays ? `Hungry, day ${kz.hungerDays}` : `${kz.granary} rations, ${Math.floor(kz.granary / RATION_PER_DAY)} nights`}</b></div>
+        <div><span>Failed plans</span><b>{kz.strikes} of {MAX_STRIKES}</b></div>
+        <div><span>Trudodni</span><b>{p.trudodni.toFixed(1)}</b></div>
+        <div><span>Solidarity</span><b>{Math.round(kz.solidarity)}</b></div>
+        <div><span>Watering can</span><b>{p.canWater}/{p.canMax}</b></div>
+        <div><span>Tractor</span><b>{g.tractor.repaired ? `fuel ${Math.round(g.tractor.fuel)}%, wear ${100 - g.tractor.condition}%` : 'needs repair'}</b></div>
+      </div>
+      <Settings ui={ui} />
+    </Frame>
+  );
+}
+
+function Settings({ ui }) {
+  const { g } = ui;
+  const set = fn => () => { fn(); ui.notify(true); };
+  return (
+    <div className="settings">
+      <button onClick={ui.toggleMute}>Sound: {ui.muted ? 'off' : 'on'}</button>
+      <button onClick={set(() => { g.hideGoals = !g.hideGoals; })}>Goals and arrow: {g.hideGoals ? 'off' : 'on'}</button>
+      {[['crisp', 'Crisp'], ['film', '1930s film'], ['crt', 'CRT']].map(([id, label]) => (
+        <button key={id} className={g.visualFilter === id ? 'on' : ''} onClick={set(() => { g.visualFilter = id; })}>{label}</button>
+      ))}
+    </div>
+  );
+}
+
 function MapView({ ui, close }) {
   return (
     <Frame title="Map of Krasnopolye" sub="Walk through the gaps in the treeline to move between areas" onClose={close} wide>
@@ -510,8 +573,10 @@ function Handbook({ ui, close }) {
         <section><h3>Controls</h3><ul>
           <li><b>WASD / Arrows</b> move · <b>Shift</b> sprint · <b>R</b> toggle sprint</li>
           <li><b>Click</b> a tile to act, or to walk there if it's out of reach; <b>click and drag</b> to till, water, sow or harvest whole rows</li>
-          <li><b>Phones</b>: joystick bottom-left, Act / Eat / Run bottom-right, tap a tile to walk and act</li>
-          <li><b>E / Space</b> act on the tile you face · <b>F</b> eat selected food</li>
+          <li>The right tool comes out by itself. With seeds selected, work a tile three times to till, sow and water it</li>
+          <li><b>Phones</b>: joystick on the left, Act / Eat / Run on the right, upright or sideways. Hold Act while walking to work a row, or tap a tile</li>
+          <li><b>Fishing</b>: cast, wait for the float to dip, then act again before the bite ends</li>
+          <li><b>E / Space</b> act on the tile you face, hold to keep going · <b>F</b> eat</li>
           <li><b>1-0 / mouse wheel</b> choose belt slot</li>
           <li><b>N</b> newspaper: news of 1930 and decisions for the Chairman</li>
           <li><b>I</b> backpack · <b>G</b> Gosplan · <b>M</b> map · <b>H</b> handbook · <b>V</b> visual filter · <b>Esc</b> close</li>
@@ -539,6 +604,7 @@ function Handbook({ ui, close }) {
           <li>South of the village lies the steppe: mow hay with the sickle, pick tulips, thyme and rosehips, and dig the kurgan with a pickaxe. Ilya the beekeeper lives there.</li>
           <li>Beehives go on the field and fill with honey every few days, twice as fast beside blooming sunflower or buckwheat.</li>
         </ul></section>
+        <section><h3>Settings</h3><Settings ui={ui} /></section>
         <button className="danger" onClick={() => { if (window.confirm('Erase your save and start over?')) ui.newGame(); }}>Start a new game</button>
       </div>}
     </Frame>
@@ -561,6 +627,8 @@ export default function Modals({ modal, ui }) {
     case 'backpack': return <Backpack ui={ui} close={close} />;
     case 'sleep': return <Sleep ui={ui} close={close} />;
     case 'summary': return <Summary ui={ui} data={data} close={close} />;
+    case 'intro': return <Intro ui={ui} close={close} />;
+    case 'menu': return <Menu ui={ui} close={close} />;
     case 'map': return <MapView ui={ui} close={close} />;
     case 'board': return <Board ui={ui} close={close} />;
     case 'study': return <Study ui={ui} close={close} />;

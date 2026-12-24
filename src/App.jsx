@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { VIEW_W, VIEW_H, TILE } from './engine/constants.js';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { view, fitView, TILE } from './engine/constants.js';
 import { createInput } from './engine/input.js';
 import { clientToCanvas, viewRect } from './engine/pointer.js';
-import { createSim, step, setPointer, pointerAct, floatText, snapCamera } from './engine/sim.js';
+import { createSim, step, setPointer, pointerAct, floatText, snapCamera, travelTo } from './engine/sim.js';
 import { createRenderer, render } from './engine/render.js';
 import { sfx, setMuted } from './engine/audio.js';
 import { newGame, loadGame, saveGame, clearSave } from './game/state.js';
@@ -10,6 +10,7 @@ import { endDay } from './game/actions.js';
 import { queueHistory } from './game/history.js';
 import { HOTBAR_SIZE } from './game/data.js';
 import HUD from './ui/HUD.jsx';
+import CompactHUD from './ui/CompactHUD.jsx';
 import Modals from './ui/Modals.jsx';
 import TouchControls from './ui/TouchControls.jsx';
 
@@ -30,7 +31,18 @@ function ghostHud(canvas, sim, g) {
   }
 }
 
+// Phones and small windows get the compact display; held upright, the controls sit on a deck
+// under the field instead of over it.
+const coarse = () => !!window.matchMedia?.('(pointer: coarse)').matches;
+function readLayout(touch) {
+  const w = window.innerWidth, h = window.innerHeight;
+  const compact = touch || w <= 720 || h <= 520;
+  return { compact, portrait: compact && h > w, touch };
+}
+
 export default function App() {
+  const [layout, setLayout] = useState(() => readLayout(coarse()));
+  const stageRef = useRef(null);
   const canvasRef = useRef(null);
   const textRef = useRef(null);
   const gameRef = useRef(null);
@@ -52,7 +64,7 @@ export default function App() {
 
   const setModal = useCallback((m) => {
     modalRef.current = m;
-    if (simRef.current) { simRef.current.paused = !!m; simRef.current.pointer.down = false; simRef.current.pointer.path = []; simRef.current.approach = null; }
+    if (simRef.current) { simRef.current.paused = !!m; simRef.current.pointer.down = false; simRef.current.pointer.path = []; simRef.current.approach = null; simRef.current.travel = null; }
     inputRef.current?.clear();
     setModalState(m);
   }, []);
@@ -99,8 +111,38 @@ export default function App() {
     },
   };
 
-  // a lost game (or an unread year-end verdict) greets you on load
-  useEffect(() => { const e = gameRef.current.ending; if (e && (e.final || !e.seen)) setModal({ name: 'ending', data: {} }); }, []); // eslint-disable-line
+  // a lost game (or an unread year-end verdict) greets you on load; a new game opens with the posting
+  useEffect(() => {
+    const g = gameRef.current, e = g.ending;
+    if (e && (e.final || !e.seen)) setModal({ name: 'ending', data: {} });
+    else if (!g.guide.intro) setModal({ name: 'intro', data: {} });
+  }, []); // eslint-disable-line
+
+  // follow rotation and resizing, and switch to touch controls at the first touch
+  useEffect(() => {
+    const relayout = () => setLayout(l => { const n = readLayout(l.touch || coarse()); return n.compact === l.compact && n.portrait === l.portrait && n.touch === l.touch ? l : n; });
+    const touched = () => setLayout(readLayout(true));
+    window.addEventListener('resize', relayout);
+    window.addEventListener('touchstart', touched, { once: true, passive: true });
+    return () => { window.removeEventListener('resize', relayout); window.removeEventListener('touchstart', touched); };
+  }, []);
+
+  // the canvas always fills the stage at a whole-pixel zoom
+  useLayoutEffect(() => {
+    const stage = stageRef.current, canvas = canvasRef.current;
+    const fit = () => {
+      const pads = !layout.compact ? { padT: 0, padB: 0 } : layout.portrait ? { padT: 84, padB: 0 } : { padT: 40, padB: 62 };
+      fitView(stage.clientWidth, stage.clientHeight, window.devicePixelRatio || 1, pads);
+      if (canvas.width !== view.w || canvas.height !== view.h) { canvas.width = view.w; canvas.height = view.h; canvas.getContext('2d').imageSmoothingEnabled = false; }
+      canvas.style.width = `${view.w * view.scale}px`; canvas.style.height = `${view.h * view.scale}px`;
+      if (simRef.current) snapCamera(simRef.current, gameRef.current);
+    };
+    fit();
+    if (simRef.current) simRef.current.touch = layout.touch;
+    const ro = new ResizeObserver(fit);
+    ro.observe(stage);
+    return () => ro.disconnect();
+  }, [layout]);
 
   // game loop
   useEffect(() => {
@@ -110,6 +152,7 @@ export default function App() {
     inputRef.current = input;
     const sim = createSim(g);
     simRef.current = sim;
+    sim.touch = coarse();
     const r = createRenderer(canvas, textRef.current);
     const hooks = {
       notify: (f) => hooksRef.current.notify(f),
@@ -132,8 +175,12 @@ export default function App() {
     raf = requestAnimationFrame(frame);
     const autosave = setInterval(() => { if (!modalRef.current && !window.__rhResetting) saveGame(g); }, 30000);
     const onUnload = () => { if (!window.__rhResetting) saveGame(g); };
+    // phones often kill a background tab without ever firing beforeunload
+    const onHide = () => { if (document.hidden) onUnload(); };
     window.addEventListener('beforeunload', onUnload);
-    return () => { cancelAnimationFrame(raf); input.dispose(); clearInterval(autosave); window.removeEventListener('beforeunload', onUnload); };
+    window.addEventListener('pagehide', onUnload);
+    document.addEventListener('visibilitychange', onHide);
+    return () => { window.removeEventListener('pagehide', onUnload); document.removeEventListener('visibilitychange', onHide); cancelAnimationFrame(raf); input.dispose(); clearInterval(autosave); window.removeEventListener('beforeunload', onUnload); };
   }, []);
 
   // pointer handling with exact letterbox projection
@@ -176,17 +223,23 @@ export default function App() {
       notify(true);
     },
     newGame: () => { window.__rhResetting = true; clearSave(); window.location.reload(); }, // skip the unload save, or the old game comes back
+    travel: () => { const s = simRef.current; if (!s?.goal) return; if (s.goal.modal) setModal({ name: s.goal.modal, data: {} }); else if (s.goal.at) travelTo(s, s.goal.at); },
+    layout, tapAt: (x, y) => {
+      const s = simRef.current; if (!s || s.paused) return;
+      const p = clientToCanvas(canvasRef.current, x, y);
+      setPointer(s, p.x, p.y, p.inside);
+      if (s.hover) pointerAct(s, gameRef.current, s.hover.tx, s.hover.ty, hooksRef.current);
+      s.hover = null; s.pointer.inside = false;
+    },
     muted, toggleMute: () => { setMuted(!muted); setMute(!muted); },
     float: (text) => { const s = simRef.current; if (s) floatText(s, g.player.x, g.player.y - 1.6, text); },
   };
 
   return (
-    <div className={`app filter-${g.visualFilter}`}>
-      <div className="stage" onWheel={onWheel}>
+    <div className={`app filter-${g.visualFilter} ${layout.compact ? 'compact' : 'roomy'} ${layout.portrait ? 'upright' : 'sideways'} ${layout.touch ? 'is-touch' : ''}`}>
+      <div className="stage" ref={stageRef} onWheel={onWheel}>
         <canvas
           ref={canvasRef}
-          width={VIEW_W}
-          height={VIEW_H}
           className="game-canvas"
           onPointerMove={onPointerMove}
           onPointerDown={onPointerDown}
@@ -198,8 +251,8 @@ export default function App() {
         <canvas ref={textRef} className="text-canvas" aria-hidden="true" />
         <div className="fx-overlay" />
       </div>
-      <HUD ui={ui} />
-      <TouchControls input={inputRef} sim={simRef} ui={ui} />
+      {layout.compact ? <CompactHUD ui={ui} /> : <HUD ui={ui} />}
+      {layout.touch && <TouchControls input={inputRef} sim={simRef} ui={ui} />}
       <div className="toasts">{toasts.map(t => <div key={t.id} className="toast">{t.text}</div>)}</div>
       {modal && <Modals modal={modal} ui={ui} />}
     </div>

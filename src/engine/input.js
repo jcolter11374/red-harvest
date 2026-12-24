@@ -5,6 +5,7 @@ export function createInput() {
   const keys = new Set();
   const pressed = [];
   const stick = { x: 0, y: 0 };          // analog vector from the on-screen joystick
+  const act = { held: false };           // the on-screen Act button is down
   const down = e => {
     if (TYPING(e.target)) {
       if (e.code !== 'Escape') return;   // Esc still closes dialogs while typing
@@ -15,7 +16,7 @@ export function createInput() {
     if (!e.repeat) pressed.push(e.code);
   };
   const up = e => { keys.delete(e.code); };
-  const clear = () => { keys.clear(); pressed.length = 0; stick.x = 0; stick.y = 0; };
+  const clear = () => { keys.clear(); pressed.length = 0; stick.x = 0; stick.y = 0; act.held = false; };
   const vis = () => { if (document.hidden) clear(); };
   window.addEventListener('keydown', down);
   window.addEventListener('keyup', up);
@@ -24,6 +25,8 @@ export function createInput() {
   return {
     keys,
     stick,
+    act,
+    actHeld: () => act.held || keys.has('Space') || keys.has('KeyE'),
     press(code) { pressed.push(code); },   // on-screen buttons feed the same queue as the keyboard
     takePressed() { return pressed.splice(0, pressed.length); },
     clear,

@@ -4,12 +4,40 @@ import { ZONE_NAMES } from '../game/maps.js';
 import ItemIcon from './ItemIcon.jsx';
 import { unreadHistory, openDecisions } from '../game/history.js';
 
-const WEATHER = { clear: '☀ Clear', rain: '☂ Rain', overcast: '☁ Overcast', snow: '❄ Snow' };
+export const WEATHER = { clear: '☀ Clear', rain: '☂ Rain', overcast: '☁ Overcast', snow: '❄ Snow' };
 const pad = n => String(n).padStart(2, '0');
 export const clock = m => `${pad(Math.floor(m / 60) % 24)}:${pad(Math.floor(m % 60))}`;
 
 function Plaque({ className = '', children }) {
   return <div className={`plaque ${className}`}><i className="rivet tl" /><i className="rivet tr" /><i className="rivet bl" /><i className="rivet br" />{children}</div>;
+}
+
+// The current goal. Tapping it walks the chairman there (or opens the window it's about).
+export function Goal({ ui }) {
+  const goal = ui.sim?.goal;
+  if (!goal) return null;
+  const go = goal.at || goal.modal;
+  return (
+    <button className={`goal ${goal.guide ? 'guide' : ''}`} onClick={ui.travel} disabled={!go}>
+      <span className="goal-text"><b>{goal.text}</b><span>{goal.hint}</span></span>
+      {go && <span className="goal-go">{goal.modal ? 'Open' : 'Go'}</span>}
+    </button>
+  );
+}
+
+export function Belt({ ui, size }) {
+  const { g } = ui, p = g.player;
+  return (
+    <div className="belt">
+      {g.hotbar.map((s, i) => (
+        <button key={i} className={`slot ${i === p.selected ? 'selected' : ''}`} onClick={() => { p.selected = i; ui.notify(true); }} title={s ? ITEMS[s.id].name : 'Empty'} aria-label={s ? ITEMS[s.id].name : `Empty slot ${i + 1}`}>
+          <span className="slot-key">{(i + 1) % 10}</span>
+          {s && <ItemIcon id={s.id} size={size} />}
+          {s && s.qty > 1 && <span className="slot-qty">{s.qty}</span>}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 export default function HUD({ ui }) {
@@ -34,6 +62,7 @@ export default function HUD({ ui }) {
         <div className="cal-row small dim"><span>{ZONE_NAMES[p.zone]}</span></div>
         <div className="cal-row small dim"><span>Tomorrow</span><span>{WEATHER[g.forecast]}</span></div>
       </Plaque>
+      <Goal ui={ui} />
 
       {/* top-center: utility strip */}
       <div className="hud-utility">
@@ -87,15 +116,7 @@ export default function HUD({ ui }) {
             {selDef.desc && <span className="dim"> · {selDef.desc}</span>}
           </div>
         )}
-        <div className="belt">
-          {g.hotbar.map((s, i) => (
-            <button key={i} className={`slot ${i === p.selected ? 'selected' : ''}`} onClick={() => { p.selected = i; ui.notify(true); }} title={s ? ITEMS[s.id].name : 'Empty'}>
-              <span className="slot-key">{(i + 1) % 10}</span>
-              {s && <ItemIcon id={s.id} />}
-              {s && s.qty > 1 && <span className="slot-qty">{s.qty}</span>}
-            </button>
-          ))}
-        </div>
+        <Belt ui={ui} />
         <div className="quickbar">
           <button onClick={() => ui.setModal({ name: 'backpack', data: {} })}>[I] Backpack</button>
           <button onClick={() => ui.setModal({ name: 'gosplan', data: {} })}>[G] Gosplan</button>
